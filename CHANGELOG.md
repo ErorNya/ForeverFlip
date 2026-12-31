@@ -19,6 +19,9 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
   and deals here. 0x39 stopped reading them, so a player who scans with another addon saw their last scan here grow older by the day. The list is read once
   all of it has arrived, and you can search and buy until then. Forever Flip still starts no scan by itself and shares nothing without your click. Turn
   off **Read other addons' full scans** on **Settings > Scanning** if you want only your own scans here.
+- **Analytics shows your profit day by day.** With **7 days** or **30 days** chosen, the chart beside Earned by item has a bar for each day, with a loss hanging
+  under the line. Point at a day for its figures, or click it to see what was sold. It only had the hours of the day before, added up over the whole period, so
+  7 days looked the same as Today. The hours are still there under **By hour**. The Classic 3.5 look had the days already.
 
 ### Fixed
 
@@ -27,6 +30,10 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
   uses the same prices for both. An item that nobody has been seen buying still needs a full scan.
 - **The sniper checks its finds before your first full scan.** On an auction house without a saved scan they waited in line and never reached the list.
 - **A find the sniper had no time to check is looked at again on your next visit.** It was passed over for up to two minutes after you came back.
+- **Analytics names everything you sold in the last 30 days.** Earned by item, My results and the hours of When things sell were read from the journal, which keeps
+  500 entries, and posts alone can fill it in a busy week. A sale that leaves the journal now keeps its item, units, money and hour for 30 days. Sales that left
+  it before this version cannot be brought back, so a day from before can still have a bar and no items.
+- **No old sums stay under Earned by item.** After a click on an hour with fewer items, the money of the rows before it was still on the card.
 - **Your profit is counted by the days of your own clock.** Days used to change at midnight UTC, so a sale at 17:30 in California landed on the next day. Analytics, the
   journal, gold over time, the 2026 card and the daily limits of the shopping list and bids now change at your midnight. The last 500 journal entries of each
   character move to their right day by themselves. Older days keep the totals they had. The days of a price chart still follow UTC, because

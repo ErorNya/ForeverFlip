@@ -50,6 +50,15 @@ Four reports two players made on Discord on 31 December. The maintainer asked to
   update, which replaces the second half of the rule of 28 December: only a click starts a scan of ours, and one of another addon is now read too. With the
   switch off it only starts the countdown. Nothing is held back while the list is on its way. What's new of the next release has to name it. Not checked in the game.
 
+- Analytics in the Modern and Warcraft looks had no profit by day (T264), a player's message on Discord of 31 December who came from Classic 3.5. The card When things
+  sell adds the hours of all days together, so 7 and 30 days looked like Today. It now opens on days for those periods, with the hours behind a button. Days come from
+  the daily totals and count merchant sales, as the Classic chart does. Hours count units sold at auction, as before. The pictures drawn for the check
+  also showed sums left over in empty rows of Earned by item, which is fixed. Checked in pictures in English and Ukrainian. Not checked in the game.
+  Open: whether that player wants a bar to be the day's profit, as now, or the units sold.
+- Items and hours of Analytics for 7 and 30 days came from the journal alone and ran short once it was full (T264). `char.pastSales` now keeps each sale that leaves
+  it for 30 days, one line of text a day (`Data.eachPastSale`). In the simulated client 4,031 sales in 30 days took 114 KB, and the period was worked out in 0.6 ms
+  instead of 0.3 to 0.4, after 4 ms the first time. Days from before the update stay without items.
+
 ## In the 0x40 beta, not in a stable release
 
 The maintainer asked for this beta on 30 December with the checks below still open.

@@ -106,8 +106,87 @@ local function recordItem(byItem, e, sale, profit)
         item = { key = e.key, name = e.name, profit = 0, sales = 0, earned = 0 }
         byItem[e.key] = item
     end
+    item.name = item.name or e.name
     item.profit, item.sales = item.profit + profit, item.sales + (sale and (e.qty or 1) or 0)
     item.earned = item.earned + (sale and (e.amount or 0) or 0)
+end
+
+-- The profit of an entry that counts for its item: every sale, and a deposit or fee lost while none of the item
+-- was held, which left its profit at once (Data.addCost). One lost on stock joined the stock's cost and counts
+-- with the sale. The second answer: whether it is a sale.
+local function itemProfit(e)
+    local sale = e.kind == "sell" or e.kind == "vendor"
+    if not e.key or not sale and not (LOSS[e.kind] and U.finite(e.profit)) then
+        return nil, sale
+    end
+    return e.profit or 0, sale
+end
+
+local function auctionHour(e)
+    return e.kind == "sell" and (e.hour or e.at and date and tonumber(date("%H", e.at))) or nil
+end
+
+-- What was sold, by item, by hour of the day (units sold at auction) and by day (units and sales).
+local function newTally(days)
+    local t = { items = {}, hours = {}, days = {} }
+    for hour = 0, 23 do
+        t.hours[hour] = 0
+    end
+    for _, d in ipairs(days) do
+        t.days[d.day] = { units = 0, sales = 0 }
+    end
+    return t
+end
+
+local function tally(t, e, day)
+    local hour, profit, sale = auctionHour(e), itemProfit(e)
+    if hour and t.hours[hour] then
+        t.hours[hour] = t.hours[hour] + (e.qty or 1)
+    end
+    local on = sale and t.days[day]
+    if on then
+        on.units, on.sales = on.units + (e.qty or 1), on.sales + 1
+    end
+    if profit then
+        recordItem(t.items, e, sale, profit)
+    end
+end
+
+-- The sales of the period that left the journal, added up once: a busy month has thousands, and the page is
+-- drawn again often. A day's text is another string as soon as a sale joins it.
+local pastTallies = setmetatable({}, { __mode = "k" })
+local function pastTally(c, days)
+    local texts, kept = type(c.pastSales) == "table" and c.pastSales or {}, pastTallies[c]
+    local same = kept and #kept.texts == #days
+    for i, d in ipairs(days) do
+        same = same and kept.t.days[d.day] and kept.texts[i] == (texts[d.day] or false)
+    end
+    if not same then
+        kept = { texts = {}, t = newTally(days) }
+        for i, d in ipairs(days) do
+            kept.texts[i] = texts[d.day] or false
+            F.Data.eachPastSale(c, d.day, function(e)
+                tally(kept.t, e, d.day)
+            end)
+        end
+        pastTallies[c] = kept
+    end
+    return kept.t
+end
+
+local function addTally(t, more, stats)
+    for hour, units in pairs(more.hours) do
+        t.hours[hour] = t.hours[hour] + units
+    end
+    for day, on in pairs(more.days) do
+        local d = t.days[day]
+        d.units, d.sales = d.units + on.units, d.sales + on.sales
+    end
+    for key, item in pairs(more.items) do
+        local s = stats and stats[key]
+        local e = { key = key, name = s and s.name, qty = item.sales, amount = item.earned }
+        recordItem(t.items, e, true, item.profit)
+    end
 end
 
 -- Keep a directory of consecutive offsets inside the selected period. Journals
@@ -175,7 +254,9 @@ local function rankItems(byItem)
     return items
 end
 
-function A.results(days, now, scope, hourFilter)
+-- `hourFilter` (0-23) or `dayFilter` (a Util.localDay) also lists the items of that hour's auctions or of
+-- that day: selectedItems.
+function A.results(days, now, scope, hourFilter, dayFilter)
     days = days or 7
     now = now or F.Engine.clock()
     local characters = A.characters(scope)
@@ -216,12 +297,15 @@ function A.results(days, now, scope, hourFilter)
             }
         end
     end
-    -- Totals from the daily records (they outlive the 500-entry journal); the best and worst items
-    -- from the journal, which is all that names them.
-    local byItem, selected = {}, hourFilter and {}
-    r.saleHours = {}
-    for hour = 0, 23 do
-        r.saleHours[hour] = 0
+    -- Totals from the daily records (they outlive the 500-entry journal); items and hours from the journal
+    -- and the sales that left it (Data.eachPastSale).
+    local sold, selected = newTally(r.days), (hourFilter or dayFilter) and {}
+    r.saleHours = sold.hours
+    local function select(e, day)
+        local profit, sale = itemProfit(e)
+        if profit and (dayFilter and day == dayFilter or hourFilter and auctionHour(e) == hourFilter) then
+            recordItem(selected, e, sale, profit)
+        end
     end
     for _, who in ipairs(characters) do
         local c = who.data
@@ -238,44 +322,41 @@ function A.results(days, now, scope, hourFilter)
                 d.sales, d.buys = d.sales + (t.sales or 0), d.buys + (t.buys or 0)
             end
         end
-        -- Units sold on the auction house per hour of the local day (0-23), for the chart of when
-        -- things sell.
+        local day, dayFrom, dayTo = today, 0, 0
         local function count(e)
             if r.hours then
                 addEntry(r, e)
                 local h = math.min(24, math.floor((e.at - rangeStart) / 3600) + 1)
                 addEntry(r.hours[h], e)
             end
-            local sale = e.kind == "sell" or e.kind == "vendor"
-            local hour
-            if e.kind == "sell" and e.at and date then
-                hour = tonumber(date("%H", e.at))
-                if hour and r.saleHours[hour] then
-                    r.saleHours[hour] = r.saleHours[hour] + (e.qty or 1)
-                end
-            end
-            local profit = sale and (e.profit or 0) or nil
-            if LOSS[e.kind] and e.key and U.finite(e.profit) then
-                -- A deposit or fee lost while none of the item was held left its profit at once
-                -- (Data.addCost) and the entry carries that as its profit; one lost on stock joined
-                -- the stock's cost and counts with the sale.
-                profit = e.profit
-            end
-            if profit and e.key then
-                recordItem(byItem, e, sale, profit)
-                if selected and hour == hourFilter then
-                    recordItem(selected, e, sale, profit)
-                end
+            tally(sold, e, day)
+            if selected then
+                select(e, day)
             end
         end
-        -- Today is counted from the entries alone, those that left the journal since midnight included.
-        for _, e in ipairs(r.hours and F.Data.earlierToday(c, rangeStart, rangeStop) or {}) do
-            count(e)
+        if r.hours then
+            -- Today is counted from the entries alone, those that left the journal since midnight included.
+            for _, e in ipairs(F.Data.earlierToday(c, rangeStart, rangeStop)) do
+                count(e)
+            end
+        else
+            addTally(sold, pastTally(c, r.days), c.stats)
+            for _, d in ipairs(selected and r.days or {}) do
+                if not dayFilter or d.day == dayFilter then
+                    F.Data.eachPastSale(c, d.day, function(e)
+                        select(e, d.day)
+                    end)
+                end
+            end
         end
         local index = A.journalBlocks(c, rangeStart, rangeStop)
         for _, block in ipairs(index and index.blocks or {}) do
             for i = block.first, block.last do
-                count(c.journal[i])
+                local e = c.journal[i]
+                if not r.hours and (e.at < dayFrom or e.at >= dayTo) then
+                    day, dayFrom, dayTo = U.localDay(e.at), A.dayStart(e.at)
+                end
+                count(e)
             end
         end
     end
@@ -283,13 +364,18 @@ function A.results(days, now, scope, hourFilter)
         r.days[1].profit, r.days[1].earned, r.days[1].spent = r.profit, r.earned, r.spent
         r.days[1].sales, r.days[1].buys = r.sales, r.buys
     end
+    -- Units of a day are known when all its sales are: versions before pastSales let some go.
+    for _, d in ipairs(r.days) do
+        local on = sold.days[d.day]
+        d.units = on.sales >= d.sales and on.units or nil
+    end
     r.roi = r.cost > 0 and r.profit / r.cost or nil
     r.hitRate = r.sales > 0 and r.wins / r.sales or nil
     r.perDay = r.profit / days
-    local items = rankItems(byItem)
+    local items = rankItems(sold.items)
     r.items = items
     if selected then
-        r.selectedItems, r.selectedHour = rankItems(selected), hourFilter
+        r.selectedItems, r.selectedHour, r.selectedDay = rankItems(selected), hourFilter, dayFilter
     end
     r.best, r.worst = {}, {}
     for i = 1, math.min(3, #items) do

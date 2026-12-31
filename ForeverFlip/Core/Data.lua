@@ -2345,6 +2345,47 @@ function D.readDaily(char)
     return D.daily({ journal = char.journal })
 end
 
+-- What a sale leaves behind when the full journal drops it, for the 30 days Analytics shows: its hour, units,
+-- money, profit and item. The day's total has the profit but names no item. A day is one line of text, because
+-- a table for each sale takes several times the memory. A lost deposit that had a profit of its own
+-- (D.addCost) is kept the same way.
+D.PAST_DAYS = 30
+local MERCHANT, LOST = "m", "x" -- in place of the hour, which only auctions are shown by
+local function keepSale(char, e, oldest)
+    local sale = e.kind == "sell" or e.kind == "vendor"
+    if type(e.key) ~= "string" or not U.finite(e.at) or not (sale or FAILED_KINDS[e.kind] and U.finite(e.profit)) then
+        return
+    end
+    local day = U.localDay(e.at)
+    if day < oldest then
+        return
+    end
+    if type(char.pastSales) ~= "table" then
+        char.pastSales = {}
+    end
+    local when = e.kind == "sell" and date("%H", e.at) or sale and MERCHANT or LOST
+    local units, earned = sale and (e.qty or 1) or 0, sale and e.amount or 0
+    local text = char.pastSales[day]
+    char.pastSales[day] = (type(text) == "string" and text or "")
+        .. string.format("%s %.0f %.0f %.0f %s;", when, units, earned, e.profit or 0, e.key)
+end
+
+-- Calls visit(e) for the sales of `day` that left the journal. `e` reads like a journal entry, with its hour for
+-- auctions, and is used again for the next one.
+function D.eachPastSale(char, day, visit)
+    local text = type(char.pastSales) == "table" and char.pastSales[day]
+    local e = {}
+    for when, units, earned, profit, key in
+        (type(text) == "string" and text or ""):gmatch("(%w+) (%d+) (%-?%d+) (%-?%d+) ([^;]+);")
+    do
+        local s = type(char.stats) == "table" and char.stats[key]
+        e.kind = when == MERCHANT and "vendor" or when == LOST and "expired" or "sell"
+        e.key, e.name, e.hour = key, type(s) == "table" and s.name or nil, tonumber(when)
+        e.qty, e.amount, e.profit = tonumber(units), tonumber(earned), tonumber(profit)
+        visit(e)
+    end
+end
+
 -- A buy or a post also records the market it was made against: the usual price (mkt) and the
 -- cheapest lot (low) of the last scan of that house. The site compares your choices with them.
 function D.marketContext(entry)
@@ -2370,9 +2411,10 @@ function D.marketContext(entry)
     end
 end
 
-local function saveOverflow(char, e, cutoff, today)
+local function saveOverflow(char, e, cutoff, today, oldest)
     F.Season.dropped(char, e)
     keepToday(char, e, today)
+    keepSale(char, e, oldest)
     if not validPurchase(e, cutoff) or e.kind ~= "buy" then
         return
     end
@@ -2438,16 +2480,18 @@ function D.log(char, entry, late)
     trimPurchases(char, cutoff)
     local excess = #char.journal - 500
     local today = excess > 0 and F.Analytics.dayStart() or 0
+    local day = U.localDay(entry.at)
+    local shown = day - D.PAST_DAYS + 1
     if excess > 0 then
         dropOldToday(char, today)
     end
     if excess == 1 then
-        saveOverflow(char, table.remove(char.journal, 1), cutoff, today)
+        saveOverflow(char, table.remove(char.journal, 1), cutoff, today, shown)
     elseif excess > 1 then
         -- An owner merge can join two whole journals. Move the retained rows just once.
         local journal = char.journal
         for i = 1, excess do
-            saveOverflow(char, journal[i], cutoff, today)
+            saveOverflow(char, journal[i], cutoff, today, shown)
         end
         for i = 1, 500 do
             journal[i] = journal[excess + i]
@@ -2456,10 +2500,14 @@ function D.log(char, entry, late)
             journal[i] = nil
         end
     end
-    local oldest = U.localDay(entry.at) - D.DAILY_DAYS
-    for day in pairs(char.daily) do
-        if day < oldest then
-            char.daily[day] = nil
+    for kept in pairs(char.daily) do
+        if kept < day - D.DAILY_DAYS then
+            char.daily[kept] = nil
+        end
+    end
+    for kept in pairs(type(char.pastSales) == "table" and char.pastSales or {}) do
+        if type(kept) ~= "number" or kept < shown then
+            char.pastSales[kept] = nil
         end
     end
 end

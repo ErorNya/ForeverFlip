@@ -56,6 +56,7 @@ class ProfitChartTipTests(unittest.TestCase):
     def test_modern_bars_show_the_sales_for_an_hour(self):
         run(SETUP + DAYS + """
         local o = UI.overview
+        o.byHour:Click()
         local h = assert(tonumber(date("%H", start + 3600)))
         assert(o.hourBars[h]:IsVisible() and o.hours[h]:IsVisible())
         o.hours[h]:GetScript("OnEnter")(o.hours[h])

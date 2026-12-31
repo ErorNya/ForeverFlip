@@ -591,7 +591,7 @@ ForeverFlip.classicWindow(function()
         )
     end
 
-    -- My results: every item the period's journal names (Analytics.results), in the market table.
+    -- My results: every item sold in the period (Analytics.results), in the market table.
     function UI.refreshResults(r)
         for i, label in ipairs(RESULT_HEADERS) do
             UI.marketTable.headers[i + 1]:SetText(L(label))

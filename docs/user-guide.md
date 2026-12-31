@@ -812,7 +812,11 @@ Under the figures:
 
 - **Where your gold is**: gold in the purse, on the auction house, in undercut auctions and in the bags.
 - **Earned by item**: the items that brought the most in the period. **By item** opens the full list.
-- **When things sell**: your sales by hour of the day. Click an hour to filter the items beside it.
+- **Profit by day**, for 7 and 30 days: what each day brought, a loss under the line. Point at a day for its figures. Click it to
+  see the items sold on it beside the chart. Items are kept for 30 days, also when the sales have left the journal. A day from
+  before the update that brought this can have a bar and no items.
+- **When things sell**, behind **By hour** and always for Today: units sold at auction by hour of the day, all days of the period
+  together. Click an hour to filter the items beside it.
 - **Gold over time**, a choice of the strategy card: the gold of all your characters on the realm at the end of each day, with their
   stock at cost on top, so buying stock does not look like a loss. Units on sale are part of the stock. The stock is written down from
   this version on, so earlier days show gold alone. In Classic, press the coin beside the period buttons.

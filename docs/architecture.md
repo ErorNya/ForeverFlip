@@ -455,6 +455,7 @@ confirmed changes to an existing report. Each market ranking keeps its best 50 r
    | Data | Limit |
    |---|---|
    | Journal | 500 entries |
+   | Sales that left the journal | 30 days, one line of text a day |
    | Auction purchases that left the journal | Up to 2,000 per character for seven days |
    | Exact searches used to estimate sales | Three hours |
    | Errors | 20 |

@@ -128,7 +128,7 @@ end
 local function changeScope(scope)
     UI.characterScope = scope
     if UI.overview then
-        UI.overview.hour = nil
+        UI.overview.hour, UI.overview.day = nil, nil
     end
     UI.journalSelected = nil
     for _, t in pairs({ UI.lotTable, UI.statsTable, UI.marketTable }) do
