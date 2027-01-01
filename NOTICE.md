@@ -32,6 +32,21 @@ the runtime files are in `ForeverFlip/`.
   `Media/Carlito-OFL.txt` in the source tree.
 - The icon atlas includes Lucide and Feather artwork. See `LICENSE-lucide.txt` in the
   package or `tools/icons/svg/LICENSE-lucide.txt` in the repository for the ISC and MIT notices.
+- `Data/PlacesForever.lua` and `Data/TradersForever.lua` are made by `tools/make_places.py` from the world database of
+  [CMaNGOS Classic](https://github.com/cmangos/classic-db) (GPL-3.0, with its own notes in `COPYRIGHT.md` there): places of ore and herbs, merchants, their goods and how often
+  limited goods come back. The merchants' goods are checked against the world database of
+  [VMaNGOS](https://github.com/vmangos/core) (GPL-2.0 or later). What players of WoW Forever recorded, goods and places alike, comes from the recordings of
+  [forever-db](https://github.com/foreverfraddons/forever-db) (GPL-3.0) and from ForeverDB (GPL-3.0). Data from ForeverDB.net (https://foreverdb.net).
+  Merchants and zones added by WoW Forever come from
+  [AllTheThings](https://github.com/ATTWoWAddon/AllTheThings) (Copyright (c) 2026 AllTheThings WoW Addon, under the
+  MIT terms printed below). Sizes of zones, flight points and names come from the
+  game's own tables, read through [wago.tools](https://wago.tools/db2).
+- `Data/WalkForever.lua` is made by `tools/walk` from the terrain, water, buildings and rocks of an installed WoW Forever client, the stops of its ships in `TaxiPathNode`, and creatures' places of CMaNGOS Classic
+  as proof of which ground is used. It says which squares can be walked and how high they are. No model, picture or other file of the game is in it.
+- Places and merchants of GatherMate2, GatherLite and Questie are read from those addons while they are installed.
+  None of their data is in this package, and Forever Flip does not save or send it.
+- `Data/PlacesRetail.lua` and `Data/TradersRetail.lua` are made by `tools/make_places.py` from AllTheThings under the same MIT terms and from the game's own tables. The merchants are compared
+  with the world database of [TrinityCore](https://github.com/TrinityCore/TrinityCore) (GPL-2.0). It decides who is left out and what is marked as seen. No names, places or prices are taken from it.
 - Generated game tables in `Data/` draw on Goldwright, game files and Battle.net.
   The source-code license does not convey rights in third-party data or artwork.
   The community price data and official price packs have separate provenance.

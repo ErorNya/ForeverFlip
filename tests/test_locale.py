@@ -5,7 +5,7 @@ import unittest
 
 from test_addon import ADDON, runtime, source
 from test_classic_ui import classic
-CALL = re.compile(r'\b(?:L|Locale\.text)\(')
+CALL = re.compile(r'\b(?:L|Locale\.text|phrase)\(')
 STRING = re.compile(r'"((?:[^"\\\n]|\\.)*)"|\'((?:[^\'\\\n]|\\.)*)\'')
 # Compared with, looked up by or joined to something: not a text of its own.
 NOT_SHOWN = re.compile(r'(?:[=~]=|\[|\.\.)$')
@@ -38,8 +38,8 @@ def arguments(text, start):
 def literals():
     found = set()
     for path in ADDON.rglob('*.lua'):
-        if path.name == 'Locale.lua':
-            continue
+        if path.name == 'Locale.lua' or path.name.startswith(('Places', 'Traders')):
+            continue  # the lists of places are packed text, where "L(" is a spot on a map
         text = path.read_text(encoding='utf-8')
         for match in CALL.finditer(text):
             found.update(s for s in arguments(text, match.end()) if re.search('[A-Za-z]', s))

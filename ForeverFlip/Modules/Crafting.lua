@@ -294,6 +294,17 @@ function C.merchantDiscount()
     end
     return least
 end
+
+-- A merchant's full price less that discount, and the discount itself.
+function C.lessDiscount(full)
+    local off = C.merchantDiscount()
+    if not off or off == 0 then
+        return full, off
+    end
+    local price = full * (100 - off) / 100
+    return full % 1 == 0 and math.floor(price + 0.5) or price, off
+end
+
 function C.rememberDiscount(npc, off, now)
     local char, before = F.Engine.char(), C.merchantDiscount()
     char.discounts = char.discounts or {}
@@ -571,19 +582,19 @@ for _, id in ipairs({
 end
 C.VENDOR_MARKUP = 4
 
--- What a merchant asks for one unit: the price seen, then the game's price of a profession supply
--- (F.Static.supplies), else for the other reagents merchants sell an estimate and true.
--- The character's own visits come first. A supply it has not seen costs the game's price less the discount
+-- What a merchant asks for one unit: the price seen, then the game's price of what merchants always have
+-- (F.Static.supplies and the list of the Farm tab), else for the other reagents they sell an estimate and true.
+-- The character's own visits come first. What it has not seen costs the game's price less the discount
 -- it gets (C.merchantDiscount), which is the third answer.
 function C.merchantPrice(id)
     local own = F.Engine.char().merchantPrices
     if own and own[id] then
         return own[id], false
     end
-    local listed = not F.AH.isRetail() and F.Static.supplies[id]
-    local off = listed and C.merchantDiscount()
-    if off then
-        return math.floor(listed * (100 - off) / 100 + 0.5), false, off
+    local listed = not F.AH.isRetail() and F.Static.supplies[id] or F.FarmStock.always(id)
+    if listed and C.merchantDiscount() then
+        local price, off = C.lessDiscount(listed)
+        return price, false, off
     end
     local seen = F.db.merchantPrices and F.db.merchantPrices[id]
     if seen then

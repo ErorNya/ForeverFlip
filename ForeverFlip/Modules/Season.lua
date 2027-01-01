@@ -40,6 +40,16 @@ function S.resaleOff(id, now)
     return day >= 1231 or day <= 104
 end
 
+-- Stock bought to resell waits for a better price (Trade.boughtWay). Holiday goods have none to wait for once
+-- their last buyers are two days from leaving, and none again before the next December.
+function S.resaleOver(id, now)
+    if not S.GOODS[id] then
+        return false
+    end
+    local day = today(now)
+    return day >= 1231 or day < 1201
+end
+
 -- The words of the season for the minimap button, the same as in Sync's window.
 function S.greeting(now)
     if not S.look(now) then

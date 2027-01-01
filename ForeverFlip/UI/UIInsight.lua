@@ -182,6 +182,7 @@ function UI.buildInsight(p, bottom, size)
     insight:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", size.right or compact and 0 or -beside - UI.PAGE_GAP, bottom)
     insight:SetHeight(detail)
     UI.theme.panel(insight, UI.theme.rgb.panel, UI.theme.rgb.line)
+    view.frame = insight
 
     -- The item over its chart. The hover has its price now, the change and where the price is from.
     local head = size.head or insight
@@ -293,6 +294,7 @@ function UI.buildInsight(p, bottom, size)
     metrics:SetPoint("TOPLEFT", card, "TOPLEFT", side, -edge)
     metrics:SetPoint("BOTTOMRIGHT", card, "BOTTOMRIGHT", -side, edge)
     local metricValues, metricCaptions, metricGlyphs, metricRules, metricNotes = {}, {}, {}, {}, {}
+    local metricHits = {}
     local METRIC_VIEWS = { "buy", "sell", "sales", "history" }
     -- Short captions, because "Best time to buy" left "~Sun…" of the weekday and time; the hover
     -- tooltip keeps the full title.
@@ -409,17 +411,40 @@ function UI.buildInsight(p, bottom, size)
             hit:SetScript("OnClick", function(_, mouse)
                 layChart(view, cv, mouse == "RightButton")
             end)
+            metricHits[i] = hit
         end
     end
 
     -- Keep the secondary figure smaller and dimmer, leaving its measured
     -- width and a gap to the right of the main value.
-    function view.setMetric(i, main, secondary)
+    local function setMetric(i, main, secondary)
         local note, value = metricNotes[i], metricValues[i]
         note:SetText(secondary or "")
         local inset = secondary and ((note:GetStringWidth() or 0) + 7) or 0
         value:SetPoint("RIGHT", metrics, "TOPRIGHT", -inset, -(i - 0.5) * row + UI.theme.TEXT_LIFT)
         value:SetText(main)
+    end
+    function view.setMetric(...)
+        if not view.own then
+            setMetric(...)
+        end
+    end
+    -- Four facts of the page in place of these: { caption, value, colour, icon }. Only the last two of ours still
+    -- open a view of the chart, and none do when `quiet`, because then they are not about the item in it.
+    function view.setFacts(list, quiet)
+        view.own, view.quiet = true, quiet
+        for i, fact in ipairs(list) do
+            local c = fact[3] or UI.theme.rgb.white
+            metricCaptions[i]:SetText(fact[1])
+            setMetric(i, fact[2])
+            metricValues[i]:SetTextColor(c[1], c[2], c[3])
+            if rawget(metricGlyphs[i], "fact") ~= fact[4] then
+                metricGlyphs[i].fact = fact[4]
+                UI.theme.asset(metricGlyphs[i], "icon-" .. fact[4], small and 12.3 or 14, small and 12 or 14)
+            end
+            metricHits[i]:SetShown(i > 2 and not quiet)
+        end
+        view.lightFacts()
     end
 
     local chart = CreateFrame("Frame", nil, insight)
@@ -1296,13 +1321,11 @@ function UI.buildInsight(p, bottom, size)
         view.drawn = (front == "sales" or #points == 0 and on.sales) and sold or points
         return front, front == "sales" and sold or points, from, to, #points + #sold
     end
-    -- Shows the views that are on: the curve of the days, the hourly or daily prices, the units sold.
-    function view.paintView()
-        local on = view.layers()
-        view.fitRange()
-        -- The facts of the open views in violet, as the model's .stat.on.
+    -- The facts of the open views in violet, as the model's .stat.on.
+    function view.lightFacts(on)
+        on = on or view.layers()
         for i, caption in ipairs(metricCaptions) do
-            local lit = on[METRIC_VIEWS[i]]
+            local lit = on[METRIC_VIEWS[i]] and not (view.own and (view.quiet or i < 3))
             local c = lit and UI.theme.rgb.word or UI.theme.rgb.soft
             caption:SetTextColor(c[1], c[2], c[3])
             local glyph = lit and UI.theme.rgb.word or UI.theme.rgb.muted
@@ -1311,6 +1334,12 @@ function UI.buildInsight(p, bottom, size)
                 UI.theme.panelRule(metricRules[i], card, edge + (i - 1) * row, side, -side, UI.theme.rgb.rule)
             end
         end
+    end
+    -- Shows the views that are on: the curve of the days, the hourly or daily prices, the units sold.
+    function view.paintView()
+        local on = view.layers()
+        view.fitRange()
+        view.lightFacts(on)
         for _, b in ipairs(chartTabs) do
             local lit = on[b.view] == true
             b.label:SetFontObject(lit and tabFontOn or tabFont)

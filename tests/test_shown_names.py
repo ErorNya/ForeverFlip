@@ -64,11 +64,10 @@ class ShownNameTests(unittest.TestCase):
                     addItem(711,"Tin Ore",60,"commodity")
                     items[711].cached = false
                     assert(nameOf("c:711",nil,"Tin Ore")=="Tin Ore", "the saved name serves until the item loads")
-                    -- A purchase, a stock row and a merchant's goods written down with the number only.
+                    -- A purchase and a stock row written down with the number only.
                     local c = F.Engine.char()
                     F.Data.addPosition(c,"c:711","item:711",2,100,"flip",150,now)
                     F.Data.log(c,{kind="buy",key="c:711",at=now,name="item:711",qty=2,amount=100})
-                    F.db.limited = {[711]={name="item:711",npc="Vendor",zone="Zone",price=5,full=1,at=now}}
                     F.Engine.changed()
                     items[711].cached = true
                     local function named(t, page)
@@ -83,7 +82,6 @@ class ShownNameTests(unittest.TestCase):
                     end
                     named(function() return UI.lotTable end, "journal")
                     named(function() return UI.advisorTables.positions end, "advisor:positions")
-                    named(function() return UI.advisorTables.merchants end, "advisor:merchants")
                 ''')
 
     def test_saved_gear_keeps_its_ending_its_capitals_and_its_quality_colour(self):

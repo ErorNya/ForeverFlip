@@ -2,6 +2,7 @@
 
 import unittest
 
+from farm_world import world
 from test_addon import run
 from test_classic_ui import classic
 from test_crafting import MaterialListTests
@@ -57,16 +58,26 @@ class SourceTests(unittest.TestCase):
 
 
 class SellerTests(unittest.TestCase):
-    def test_the_built_in_list_names_a_merchant_of_the_own_side(self):
-        run("""
-        local V = ForeverFlip.Merchant
+    def test_the_list_names_the_nearest_merchant_of_the_own_side(self):
+        world("""
+        local V = F.Merchant
+        local at = 1453
+        F.FarmTrip.me = function() return { map = at, x = 0.64, y = 0.71 } end
+        F.FarmTrip.between = function(me, to)
+            return (to.map == me.map and 0 or 1000) + math.abs(to.x - me.x) + math.abs(to.y - me.y)
+        end
         local s = assert(V.seller(2320))
-        assert(s.name == 'Edna Mullby' or s.name == 'Fillius Fizzlespinner' or s.name == "Mythrin'dir", s.name)
-        assert(s.map and s.x > 0 and s.x < 1 and s.y > 0 and s.y < 1)
+        assert(s.name == 'Edna Mullby' and s.map == 1453 and s.x > 0.6 and s.y > 0.6, s.name)
         UnitFactionGroup = function() return 'Horde' end
+        at = 1454
         s = assert(V.seller(2320))
-        assert(s.name == 'Shimra' or s.name == 'Shadi Mistrunner' or s.name == 'Daniel Bartlett', s.name)
+        assert(s.side == 'H' and s.map == 1454, s.name .. ' ' .. s.map)
         assert(not V.seller(999999))""")
+
+    def test_a_merchant_with_a_few_of_them_is_not_the_one_to_ask(self):
+        world("""
+        assert(F.FarmStock.good(4357), 'the list knows who has some')
+        assert(not F.Merchant.seller(4357), 'and sends nobody there for a whole craft')""")
 
     def test_a_merchant_the_player_visited_comes_first(self):
         run("""

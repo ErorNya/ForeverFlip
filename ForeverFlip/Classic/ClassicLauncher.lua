@@ -15,7 +15,7 @@ ForeverFlip.classicWindow(function()
         UI.showText(L("Bug report: press Ctrl+C to copy, then paste it into your message."), F.Report.text())
     end
 
-    -- The ForeverFlip tab while the auction house is open, else the Options page.
+    -- The ForeverFlip tab while the auction house is open, else the small window with Farm and Analytics.
     function UI.openFromButton(mouse)
         if mouse ~= "RightButton" and F.AH.isOpen() and UI.tab then
             if UI.tabLib then
@@ -24,6 +24,10 @@ ForeverFlip.classicWindow(function()
             elseif UI.tab.Click then
                 UI.tab:Click()
             end
+            return
+        end
+        if mouse ~= "RightButton" and F.db.introSeen and not F.Compat.limitedAccount() then
+            UI.openFarmAway()
             return
         end
         if not UI.openOptions() then
@@ -47,7 +51,7 @@ ForeverFlip.classicWindow(function()
             0.9
         )
         GameTooltip:AddLine(
-            L("Click: the Forever Flip tab at the auction house, else the options."),
+            L("Click: the Forever Flip tab at the auction house, else Farm and Analytics."),
             0.7,
             0.7,
             0.7,

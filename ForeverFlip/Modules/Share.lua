@@ -2619,6 +2619,10 @@ function S.onControl(text, sender, channel)
     if channel ~= "CHANNEL" or not F.db.settings.shareChannel then
         return
     end
+    if kind == "!G" or kind == "!S" then
+        F.FarmShare.onMessage(kind, fields, sender) -- farming news, which older versions pass over
+        return
+    end
     local now = F.Engine.clock()
     if kind == "!H" then
         local name = Ambiguate and Ambiguate(sender, "none") or sender

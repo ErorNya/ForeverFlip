@@ -1,11 +1,11 @@
 """Writes ForeverFlip/Data/*.lua, the tables of game data the addon ships, from Goldwright's
 generated files (the same author's addon; its generators read the game's own tables) and, for what a
-recipe takes and its cooldown, from the game's own tables of a newer build.
+recipe takes, its cooldown and what cannot be disenchanted, from the game's own tables of a newer build.
 
     python tools/make_static.py <path to the Goldwright addon folder> <tables>/1.60.1.71619
 
 The second folder is named by the game build and holds SpellReagents.csv, SpellCooldowns.csv,
-SpellCastingRequirements.csv and SpellFocusObject.csv, each saved from an address such as
+SpellCastingRequirements.csv, SpellFocusObject.csv and ItemSparse.csv, each saved from an address such as
 https://wago.tools/db2/SpellReagents/csv?build=1.60.1.71619.
 
 Run it again after a game build changes the data, then `stylua ForeverFlip/Data`. The files it
@@ -28,6 +28,7 @@ LINES = (129, 164, 165, 171, 185, 186, 197, 202, 333)  # the professions of Leve
 # spell every cook has, and nothing says that lighting one gives points.
 LEFT_OUT = (30021, 470349, 818)
 STATIONS = {"Iron Oven": 1263067, "Molten Foundry": 1263071}  # what a player builds -> the recipe for it
+NEVER = 0x8000  # the flag of an item the game does not let anyone disenchant
 COOLDOWN = 600  # seconds: a recipe that waits this long or longer cannot supply a run of crafts
 
 
@@ -62,6 +63,37 @@ def write(name: str, build: str, body: str):
 def game_table(folder: pathlib.Path, name: str) -> list[dict]:
     with (folder / f"{name}.csv").open(encoding="utf-8", newline="") as file:
         return list(csv.DictReader(file))
+
+
+def never_disenchanted(rows) -> str:
+    """Gear of the three qualities an enchanter takes apart, as IDs and "first-last" runs."""
+    ids = sorted(
+        int(row["ID"])
+        for row in rows
+        if int(row["Flags_0"]) & NEVER and int(row["OverallQualityID"]) in (2, 3, 4) and row["InventoryType"] != "0"
+    )
+    runs = []
+    for item in ids:
+        if runs and runs[-1][1] == item - 1:
+            runs[-1][1] = item
+        else:
+            runs.append([item, item])
+    lines, line = [], ""
+    for first, last in runs:
+        text = str(first) if first == last else f"{first}-{last}"
+        if len(line) + len(text) > 96:
+            lines, line = lines + [line], ""
+        line += ("," if line else "") + text
+    return "".join(f"    {quoted(text)},\n" for text in lines + [line])
+
+
+def write_never(tables: pathlib.Path, build: str):
+    write(
+        "NoDisenchant.lua",
+        build,
+        '-- Items the game never lets a player disenchant: IDs and "first-last" runs.\n'
+        "F.Static.noDisenchant = {\n" + never_disenchanted(game_table(tables, "ItemSparse")) + "}\n",
+    )
 
 
 def with_reagents(recipes, rows) -> dict:
@@ -173,13 +205,7 @@ def main() -> int:
         "-- (itemSuffix). Many bonus IDs share one number.\n"
         "F.Static.suffixOf = {\n" + pairs_lines(dict(gw.SUFFIX_KEYS.items())) + "}\n",
     )
-    never = "".join(f"    {quoted(s)},\n" for _, s in sorted(gw.DISENCHANT_NEVER.items()))
-    write(
-        "NoDisenchant.lua",
-        build_of(source, "DisenchantData.lua"),
-        '-- Items the game never lets a player disenchant: IDs and "first-last" runs.\n'
-        "F.Static.noDisenchant = {\n" + never + "}\n",
-    )
+    write_never(tables, tables.name)
     write(
         "Supplies.lua",
         build_of(source, "DisenchantData.lua"),

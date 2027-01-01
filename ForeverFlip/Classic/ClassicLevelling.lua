@@ -32,7 +32,7 @@ ForeverFlip.classicWindow(function()
         local to = tonumber(UI.levelTo:GetText()) or F.Levelling.MAX_SKILL
         to = math.max(2, math.min(F.Levelling.MAX_SKILL, math.floor(to)))
         from = from and math.max(1, math.min(to - 1, math.floor(from))) or nil
-        state.plan = F.Levelling.now(state.line, from, to, state.route)
+        state.plan = F.Levelling.want(F.Levelling.now(state.line, from, to, state.route))
         UI.refresh()
     end
 

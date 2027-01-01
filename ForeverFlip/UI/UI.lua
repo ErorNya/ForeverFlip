@@ -8,7 +8,7 @@ local L = function(s)
 end
 local UI = {}
 -- Helpers the Classic window uses from this window's files (Classic.lua keeps the table).
-UI.common = {}
+UI.common = { farm = {} } -- farm: UIFarm.lua
 
 -- Rewriting a FontString invalidates its layout even when the value is unchanged.
 function UI.common.setRowText(font, value)
@@ -1012,6 +1012,54 @@ function UI.tip(frame, title, body, anchor)
             GameTooltip:Hide()
         end
     end)
+end
+
+-- A page few have tried yet says so on its entry: NEW beside the caption and, under the pointer, why.
+function UI.common.newTip(row)
+    row:HookScript("OnEnter", function(self)
+        if GameTooltip then
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(L("Farm is new"), 1, 0.82, 0, 1, true)
+            GameTooltip:AddLine(
+                L("Mistakes are possible here, because much of it has not been tested in the game yet."),
+                1,
+                1,
+                1,
+                true
+            )
+            UI.tipShow(GameTooltip)
+        end
+    end)
+    row:HookScript("OnLeave", function()
+        if GameTooltip then
+            GameTooltip:Hide()
+        end
+    end)
+end
+
+-- NEW on a plate. In a menu it stands at the right edge, on a tab (`tab`) after the caption, which makes room for it.
+function UI.common.newPlate(row, tab)
+    local word = text(row, "GameFontHighlightSmall")
+    word:SetText(L("NEW"))
+    local T = UI.theme
+    if T then
+        word:SetFontObject(T.mono("ForeverFlipNew", 10, T.rgb.panel) or T.fontObject("GameFontHighlightSmall"))
+        T.box(row, "ARTWORK", 3, "badge-on", word, 14, 5)
+    else
+        local plate = row:CreateTexture(nil, "ARTWORK", nil, 3)
+        plate:SetColorTexture(0.1, 0.42, 0.12, 1)
+        plate:SetPoint("TOPLEFT", word, "TOPLEFT", -4, 2)
+        plate:SetPoint("BOTTOMRIGHT", word, "BOTTOMRIGHT", 4, -2)
+    end
+    if not tab then
+        word:SetPoint("RIGHT", row, "RIGHT", -8, 0)
+        return
+    end
+    local wide = tonumber((word:GetStringWidth())) or 0
+    row.extra = (wide > 0 and wide or 24) + 16
+    local icon, lift = rawget(row, "icon") and 9.2 or 0, T and T.TEXT_LIFT or 0 -- as UI.viewTab has it
+    row.label:SetPoint("CENTER", row, "CENTER", icon - row.extra / 2, lift)
+    word:SetPoint("LEFT", row.label, "RIGHT", 10, 0)
 end
 
 local function menuRoute(row)
@@ -2987,6 +3035,7 @@ function UI.create(deferPage)
     end)
     UI.sniperButton:SetPoint("LEFT", UI.scanButton, "RIGHT", 7.9, 0)
     UI.tip(UI.sniperButton, "Sniper", UI.common.sniperHint, "ANCHOR_BOTTOM")
+    UI.sniperButton:SetMotionScriptsWhileDisabled(true) -- grey, its tip still says when it works
     UI.bulkButton = button(toolbar, "Check all", 112.4, function()
         if F.Deals.stoppingWork() then
             F.Deals.stopAll()
@@ -3064,6 +3113,9 @@ function UI.create(deferPage)
             navIcon(c, UI.NAV_ICONS[group.label])
         end
         c.group = group
+        if group.new then
+            UI.common.newTip(c)
+        end
         UI.categories[i] = c
         c.subs = {}
         if #group.pages > 1 then
@@ -3123,6 +3175,7 @@ function UI.create(deferPage)
         levelling = UI.createLevelling,
         journal = UI.createJournal,
         advisor = UI.createAdvisor,
+        farm = UI.createFarm,
         settings = UI.createSettings,
     }
     UI.pageBuildCount = 0
@@ -3141,6 +3194,7 @@ function UI.create(deferPage)
         "levelling",
         "journal",
         "advisor",
+        "farm",
         "settings",
     }) do
         local page = CreateFrame("Frame", nil, right)
@@ -3176,7 +3230,7 @@ function UI.ensurePage(id)
     return page
 end
 
--- Six entries on the left, in the order of the work: buy, plan what to buy, craft, sell, look at the
+-- The entries on the left, in the order of the work: buy, farm, plan what to buy, sell, look at the
 -- results, set up. Deals go from all of them to each way of buying (resale, vendor, bids); the deals
 -- of the shopping list sit with the list. A group of several pages opens them under it. The page ids
 -- (UI.show) stay the same. Groups remember the page shown last.
@@ -3184,6 +3238,19 @@ UI.GROUPS = {
     {
         label = "Deals",
         pages = {}, -- All, then the bought strategies of F.STRATEGIES (below)
+    },
+    -- What to gather, what to buy at merchants for the auction house, and the runs (UIFarm.lua).
+    {
+        label = "Farm",
+        new = true, -- UI.common.newTip
+        pages = {
+            { "farm:all", "Everything" },
+            { "farm:gather", "Gather" },
+            { "farm:vendors", "Vendors" },
+            { "farm:map", "Map" },
+            { "farm:run", "Run" },
+            { "farm:runs", "My runs" },
+        },
     },
     {
         label = "Shopping list",
@@ -3207,7 +3274,6 @@ UI.GROUPS = {
         pages = {
             { "advisor:plan", "Plan" },
             { "advisor:positions", "Stock review" },
-            { "advisor:gather", "Gathering" },
             { "advisor:learn", "To learn" },
             { "advisor:houses", "Houses" },
             { "advisor:rivals", "Rivals" },
@@ -3224,6 +3290,7 @@ UI.GROUPS = {
                 "Journal and profit",
                 kids = {}, -- All, then every strategy of F.STRATEGIES (below)
             },
+            { "farm:loot", "Loot" },
         },
     },
     {
@@ -3237,6 +3304,7 @@ UI.GROUPS = {
             { "settings:messages", "Alerts" },
             { "settings:display", "Interface" },
             { "settings:tooltips", "Tooltips" },
+            { "settings:farm", "Farm" },
             { "settings:keys", "Shortcuts" },
             { "settings:data", "Data" },
         },
@@ -3249,6 +3317,7 @@ UI.NAV_ICONS = {
     Selling = "coins",
     Analytics = "chart-no-axes-column-increasing",
     Advisor = "lightbulb",
+    Farm = "pickaxe",
     Settings = "settings",
     ["deals:all"] = "layout-grid",
     -- The Journal's chips carry the icons of the Deals tabs of the same strategy, as the model's.
@@ -3279,6 +3348,7 @@ UI.NAV_ICONS = {
     ["advisor:plan"] = "crosshair",
     ["settings:display"] = "layout-grid",
     ["settings:tooltips"] = "book-open",
+    ["settings:farm"] = "pickaxe",
     settings = "shopping-cart",
     ["settings:checks"] = "check",
     ["settings:safety"] = "coins",
@@ -3288,7 +3358,6 @@ UI.NAV_ICONS = {
     ["settings:data"] = "database",
     ["settings:scan"] = "search",
     ["advisor:positions"] = "shopping-bag",
-    ["advisor:gather"] = "sparkles",
     ["advisor:learn"] = "book-open",
     ["advisor:houses"] = "house",
     ["advisor:rivals"] = "tag",
@@ -3296,6 +3365,13 @@ UI.NAV_ICONS = {
     analytics = "chart-no-axes-column-increasing",
     stats = "layers",
     journal = "book-open",
+    ["farm:all"] = "layout-grid",
+    ["farm:gather"] = "pickaxe",
+    ["farm:vendors"] = "shopping-bag",
+    ["farm:map"] = "map",
+    ["farm:run"] = "crosshair",
+    ["farm:runs"] = "clock",
+    ["farm:loot"] = "sparkles",
 }
 
 -- Deals and Journal list the strategies in the order of F.STRATEGIES: one table, so the two
@@ -3320,11 +3396,17 @@ do
     end
 end
 
-function UI.groupOf(id)
-    id = UI.settingTabOf and UI.settingTabOf(id) or id
+-- The page a page without a chip of its own stands under.
+function UI.menuPage(id)
     if id == "settings:developer" then
-        id = "settings:data"
+        return "settings:data"
     end
+    local farm = UI.common.farm.menuID -- missing while the game still runs without the files of an update
+    return farm and farm(id) or id
+end
+
+function UI.groupOf(id)
+    id = UI.menuPage(UI.settingTabOf and UI.settingTabOf(id) or id)
     local row = UI.menuKids and UI.menuKids[id]
     if row then
         return row.navGroup
@@ -3349,9 +3431,7 @@ function UI.layoutMenu(group, id, keepOffset, refreshing)
     F.Log.phase("layoutPasses")
     local left, layout = UI.leftPanel, UI.theme.expert
     local changed = UI.menuGroup ~= group
-    if id == "settings:developer" then
-        id = "settings:data"
-    end
+    id = UI.menuPage(id)
     UI.menuGroup, UI.menuId = group, id
     -- Only groups live in the sidebar. Reuse those rows and let the active
     -- group supply the two chip strips, including the Journal filters.
@@ -3672,7 +3752,7 @@ function UI.menuBadges()
     }
     for _, c in ipairs(UI.categories or {}) do
         local n = counts[c.group.label] or {}
-        UI.theme.badge(c, n[1], n[2])
+        UI.theme.badge(c, c.group.new and L("NEW") or n[1], n[2])
     end
 end
 
@@ -3699,6 +3779,8 @@ function UI.show(id, reveal)
         id = "sell:sale"
     elseif id == "advisor" then
         id = "advisor:plan"
+    elseif id == "advisor:gather" then
+        id = "farm:gather" -- where the page went
     end
     id = UI.settingTabOf(id) or id
     if F.Log.dev() then
@@ -3748,6 +3830,10 @@ function UI.show(id, reveal)
     end
     if page == "advisor" then
         UI.advisorView = filter ~= "" and filter or "plan"
+    end
+    if page == "farm" then
+        UI.farmView = filter ~= "" and filter or "all"
+        F.FarmView.opened(UI.farmView)
     end
     if page == "journal" then
         UI.journalFilter = filter ~= "" and filter or "all"

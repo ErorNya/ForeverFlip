@@ -590,6 +590,8 @@ function UI.bestLines(w)
         )
     elseif w.chosen then
         reason = L("your choice")
+    elseif w.routes and w.routes.seasonOver and w.name == "vendor" then
+        reason = L("Winter Veil is nearly over, so the price will not come back: a merchant pays now.")
     elseif w.strategy and F.STRATEGY[w.strategy] then
         reason = string.format(L("Bought for %s. You can change the sale method."), L(F.STRATEGY[w.strategy].label))
     else
@@ -598,6 +600,10 @@ function UI.bestLines(w)
     end
     if reason then
         head[2] = gold("Why") .. " " .. reason
+    end
+    local chance = w.name == "auction" and w.plan and w.plan.chance
+    if U.finite(chance) and chance < F.Market.SALE_UNLIKELY and U.finite(w.plan.price) then
+        head[#head + 1] = UI.common.unlikelyNote({ post = w.plan.price, saleChance = chance })
     end
     head[#head + 1] = UI.common.craftShareLine(w)
     return head, UI.common.saleRoutes(w, q, vendor)

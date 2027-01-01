@@ -106,6 +106,24 @@
       "loadedByRuntime": true
     },
     {
+      "file": "addon/ForeverFlip/Media/Codex-arrow.tga",
+      "role": "the arrow of the run panel, turned toward the next stop",
+      "format": "TGA",
+      "runtime": true,
+      "packaged": true,
+      "loadedByRuntime": true,
+      "generator": "addon/tools/icons/render.mjs",
+      "bytes": 1660,
+      "sha256": "cf7a28053e3a1fac0b55fa13587bdd0cf5741407432b555206300dbb6d751306",
+      "width": 64,
+      "height": 64,
+      "type": 10,
+      "mode": "RGBA",
+      "compression": "tga_rle",
+      "origin": "top-left",
+      "alphaBits": 8
+    },
+    {
       "file": "addon/ForeverFlip/Media/Codex-btn.tga",
       "role": "button normal surface",
       "bytes": 511,
@@ -544,6 +562,24 @@
       "loadedByRuntime": true
     },
     {
+      "file": "addon/ForeverFlip/Media/Codex-mapmarks.tga",
+      "role": "the marks of ore, herbs and merchants on the Farm map, white to take a colour, with a dark rim",
+      "format": "TGA",
+      "runtime": true,
+      "packaged": true,
+      "loadedByRuntime": true,
+      "generator": "addon/tools/icons/render.mjs",
+      "bytes": 6580,
+      "sha256": "876010dcab94e8764cb092bbe0389c474065019b10804aa54a3b8162144b01e5",
+      "width": 128,
+      "height": 32,
+      "type": 10,
+      "mode": "RGBA",
+      "compression": "tga_rle",
+      "origin": "top-left",
+      "alphaBits": 8
+    },
+    {
       "file": "addon/ForeverFlip/Media/Codex-marks.tga",
       "role": "the preview shapes and the wordmark",
       "format": "TGA",
@@ -551,8 +587,8 @@
       "packaged": true,
       "loadedByRuntime": true,
       "generator": "addon/tools/icons/render.mjs",
-      "bytes": 186713,
-      "sha256": "f226511702bb9e47ab7581b5d989cfad3a16d5c125d1728e30c53ba20dc58f6a",
+      "bytes": 195790,
+      "sha256": "1155738ca2bd3a72ad298fb024cd58ec876821ea79cd39bce0f33202bfe83e78",
       "width": 512,
       "height": 512,
       "type": 10,
@@ -779,10 +815,10 @@
     ]
   },
   "counts": {
-    "runtimeTga": 35,
+    "runtimeTga": 36,
     "runtimeTtf": 8,
     "licenses": 2,
-    "totalBytes": 2078424
+    "totalBytes": 2083207
   },
   "generators": {
     "surface_tga": "addon/tools/make_kit.py",

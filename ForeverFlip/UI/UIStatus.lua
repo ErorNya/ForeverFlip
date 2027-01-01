@@ -248,6 +248,8 @@ function UI.refreshStatus()
     UI.paintScan()
     UI.sniperButton:SetText(L("Sniper"))
     UI.theme.variant(UI.sniperButton, F.db.settings.sniper and "on" or nil, true)
+    -- Grey like its neighbours away from the auctioneer: the game answers no search there.
+    UI.sniperButton:SetEnabled(F.AH.isOpen())
     UI.statusNote = nil
     UI.theme.spinIcon(UI.sniperButton, F.db.settings.sniper and UI.sniperButton:IsEnabled())
     -- The Sniper switch in Settings, Scanning follows this button.
@@ -360,7 +362,7 @@ function UI.refreshStatus()
     end
     if F.Sniper.paused() then
         UI.statusNote = L(F.Sniper.paused())
-    elseif F.Scan.last and F.db.settings.sniper and hot > 0 then
+    elseif F.Scan.last and F.db.settings.sniper and hot > 0 and F.AH.isOpen() then
         UI.statusNote = string.format(
             L("Deals: %d • checked: %d • sniper watches %d items, %d checks"),
             all,
@@ -612,6 +614,8 @@ function UI.refresh()
         UI.refreshJournal()
     elseif UI.section == "advisor" then
         UI.refreshAdvisor()
+    elseif UI.section == "farm" then
+        UI.refreshFarm()
     elseif UI.section == "settings" then
         if UI.settingsTab == "display" then
             UI.standardAuctionButton:SetEnabled(UI.canShowStandardAuction())

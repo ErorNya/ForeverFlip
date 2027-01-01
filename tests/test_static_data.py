@@ -91,6 +91,21 @@ class ShippedRecipesTests(unittest.TestCase):
         assert(not cooldown[17635])""")
 
 
+class NoDisenchantTests(unittest.TestCase):
+    def test_the_list_follows_the_flag_of_the_client(self):
+        def item(number, quality=2, slot=1, flag=0x8000):
+            return {"ID": str(number), "Flags_0": str(flag | 64), "OverallQualityID": str(quality), "InventoryType": str(slot)}
+
+        rows = [item(12), item(10), item(11), item(20), item(21, flag=0), item(30, quality=1), item(31, quality=5), item(32, slot=0)]
+        self.assertEqual(make_static.never_disenchanted(rows), '    "10-12,20",\n')
+
+    def test_the_shipped_list_knows_them(self):
+        run(SETUP + """
+        local F=ForeverFlip for _,id in ipairs({44803,18834,11287,11289,289303}) do assert(F.Disenchant.never(id),id) end
+        assert(not F.Disenchant.never(2589) and not F.Disenchant.never(44802))
+        """)
+
+
 class BuildCheckTests(unittest.TestCase):
     INFO = ("Branch!STRING:0|Active!DEC:1|Version!STRING:0|Product!STRING:0\n"
             "eu|1|12.1.7.71586|wow\n"

@@ -1032,6 +1032,22 @@ local events = {
     -- The game names the addon and the function it blocked (E.onBlocked).
     "ADDON_ACTION_FORBIDDEN",
     "ADDON_ACTION_BLOCKED",
+    -- What the Farm tab hears of (Farm.on): loot, windows that fill the bags, flights and the zone.
+    "LOOT_READY",
+    "QUEST_TURNED_IN",
+    "QUEST_LOOT_RECEIVED",
+    "PLAYER_EQUIPMENT_CHANGED",
+    "PLAYER_INTERACTION_MANAGER_FRAME_SHOW",
+    "PLAYER_INTERACTION_MANAGER_FRAME_HIDE",
+    "TRADE_SHOW",
+    "TRADE_CLOSED",
+    "PLAYER_CONTROL_LOST",
+    "PLAYER_CONTROL_GAINED",
+    "ZONE_CHANGED_NEW_AREA",
+    "WHO_LIST_UPDATE",
+    "SHARD_TRANSFER",
+    "SHARD_TRANSFER_IMMINENT",
+    "SHARD_TRANSFER_CANCELLED",
 }
 -- RegisterEvent raises on an event this client does not have; the others still register.
 for _, event in ipairs(events) do
@@ -1042,6 +1058,7 @@ end
 -- RegisterUnitEvent sends every unit's casts, and E.handle drops the others.
 local playerEvents = {
     "UNIT_SPELLCAST_START",
+    "UNIT_SPELLCAST_SENT",
     "UNIT_SPELLCAST_SUCCEEDED",
     "UNIT_SPELLCAST_INTERRUPTED",
     "UNIT_SPELLCAST_FAILED",
@@ -1354,11 +1371,21 @@ end
 -- name of each file added since the release of this version (test_startup_steps.py reads the list off its tag).
 local function filesMissing()
     local deals, trade, ui = F.Deals, F.Trade, F.UI
-    return not (F.Release38 and F.Rules and F.Data.openChunks and F.Static.merchants and F.Static.levellers)
+    return not (F.Release38 and F.Rules and F.Data.openChunks and F.Static.levellers)
         or not (F.QA and F.QA.command and F.QA.cases)
         or not (deals.dealSaleChance and deals.startBatch and F.DealAll)
         or not (trade.scanPrice and trade.eachOwned and trade.onInvoice and trade.fightPlan and trade.stepVendor)
         or not (ui.buildInsight and ui.createShop and ui.createBids)
+        or not (F.FarmRoute and F.Farm and F.FarmWalk and F.FarmTrip and F.FarmStock and F.FarmShare and F.FarmPlan and F.FarmView)
+        or not F.FarmAddons
+        or not (
+            ui.createFarm
+            and ui.createFarmSettings
+            and ui.common.farmMap
+            and ui.common.farmRun
+            and ui.common.farm.sheet
+            and ui.common.classicFarm
+        )
 end
 
 -- Register once, independently of how often the auction window opens.
@@ -1488,6 +1515,7 @@ local function addonLoaded(addon)
         end)
         if F.selectInterface then
             step("selectInterface", F.selectInterface)
+            step("farm", F.UI.common.farm.start)
         end
         -- The merchant, mail and setup windows may open before the auction house does: the look,
         -- the accent and the text size are theirs too.
@@ -1543,6 +1571,9 @@ local function addonLoaded(addon)
         E.deferLogin("raw_import", function()
             F.Raw.startImport()
             return true
+        end, 0)
+        E.deferLogin("farm_shared", function()
+            F.FarmShare.load(type(ForeverFlipShared) == "table" and ForeverFlipShared.farm)
         end, 0)
         E.deferLogin("announce", F.Raw.announceUpdate, 1)
         E.deferLogin("raw_prune", function()
@@ -1832,6 +1863,7 @@ local function logout()
     timed("Crafting.settle", F.Crafting.settle, true)
     timed("Analytics.recordGold", F.Analytics.recordGold)
     timed("Advisor.logout", F.Advisor.logout)
+    timed("Farm.logout", F.Farm.logout)
     -- Saves checks and vendor deals found since the scan (SavedVariables are written next).
     if E.offersOpen and not (E.quitting and F.db.settings.clearDealsOnQuit) then
         timed("Engine.closeOffers", E.closeOffers)
@@ -1973,6 +2005,13 @@ function E.handle(event, ...)
     if not F.db then
         return
     end
+    -- First, because the loot window is emptied by whoever hears of it next.
+    if F.Farm.on[event] then
+        E.try(event, F.Farm.on[event], ...)
+        if F.Farm.ONLY[event] then
+            return
+        end
+    end
     if event == "AUCTION_HOUSE_SHOW" then
         openHouse()
         return
@@ -2062,6 +2101,7 @@ function E.handle(event, ...)
         local id, ok = ...
         local mine = F.AH.itemArrived(id) -- frees a place for the next item data request
         mine = F.Compat.nameArrived(id) or mine
+        F.Farm.itemReady(id, ok)
         local last = F.Scan.last
         local waited = ok and last and last.waitVendor and last.waitVendor[id]
         E.try("AH.itemInfo", F.AH.itemInfoListeners, id, ok == true, mine == true)
@@ -2175,7 +2215,6 @@ function E.handle(event, ...)
         if event == "MERCHANT_SHOW" then
             F.Merchant.watchBuyback(true)
             F.Merchant.learnBuyback()
-            F.Merchant.learnLimited()
             F.Merchant.learnSellers()
             F.Merchant.learnDiscount()
         else
@@ -2617,9 +2656,10 @@ function E.update(elapsed)
     local budget = E.backgroundMs
     local away = rest.due and not open and not onScreen()
     local awaited = F.Advisor.housesJob and F.Advisor.housesJob.waited and not navigating
+    local farm = F.FarmPlan.waited() and not navigating
     if away then
         budget = frameShare(E.AWAY_SHARE)
-    elseif open and F.Scan.reading() or awaited then
+    elseif open and F.Scan.reading() or awaited or farm then
         budget = frameShare(E.WAITED_SHARE)
     end
     if navigating or fighting then
@@ -2631,6 +2671,9 @@ function E.update(elapsed)
     -- or more, and Between houses has no rows until the houses are compared.
     if awaited then
         part(dev, "Advisor.houses", F.Advisor.housesStep)
+    end
+    if farm then
+        part(dev, "FarmPlan.step", F.FarmPlan.work, workUntil)
     end
     runDue(dev, F.Scan.stepDue(), "Scan.step", F.Scan.step)
     hearReplicate()
@@ -2725,8 +2768,22 @@ function E.update(elapsed)
         part(dev, "UI.sort.step", F.UI.sortStep)
     end
     runDue(dev, F.DealAll.due and not navigating, "DealAll.step", F.DealAll.step)
+    if F.FarmWalk.working() then
+        part(dev, "FarmWalk.step", F.FarmWalk.work, workUntil)
+    elseif F.FarmTrip.working() then
+        part(dev, "FarmTrip.step", F.FarmTrip.work, workUntil)
+    elseif F.FarmAddons.working() and not navigating and not fighting then
+        part(dev, "FarmAddons.step", F.FarmAddons.work, workUntil)
+    elseif F.FarmPlan.working() and not (farm or navigating or fighting) then
+        part(dev, "FarmPlan.step", F.FarmPlan.work, workUntil)
+    end
     workUntil = nil
 
+    if F.FarmTrip.flying() then
+        F.FarmTrip.onFlying()
+    end
+    runDue(dev, F.Farm.due(now), "Farm.step", F.Farm.step, now)
+    runDue(dev, F.FarmShare.due(now), "FarmShare.step", F.FarmShare.step, now)
     if open or F.Advisor.bagsDirty then
         part(dev, "Advisor.tick", F.Advisor.tick, elapsed)
     end
@@ -2750,6 +2807,9 @@ function E.update(elapsed)
         tick = 0
         if onScreen() then
             ticks = ticks + 1
+            if not (fighting or F.Scan.busy() or loginTasks[loginTaskHead]) then
+                F.FarmPlan.prepare()
+            end
             local woken = E.redrawAt ~= nil and E.clock() >= E.redrawAt
             -- Deal rows register their own price and status deadlines. Updating the
             -- scan clock does not need to sort or price an unchanged list.
@@ -2988,6 +3048,16 @@ function E.keyKeep()
     end
     if not done then
         E.notify("keep_point")
+    end
+end
+
+function E.keyFarmSkip()
+    F.UI.common.farmRun.skip()
+end
+
+function E.keyFarmCard()
+    if F.db then
+        F.UI.common.farmRun.toggle()
     end
 end
 
@@ -3423,7 +3493,8 @@ function E.restartFirst()
 end
 
 -- DEV mode: hotkeys and slash commands are written down like clicks, errors and all.
-for _, name in ipairs({ "keyBuy", "keyBuyNext", "keyPost", "keyCancel", "keyScan", "keyKeep" }) do
+local KEYS = { "keyBuy", "keyBuyNext", "keyPost", "keyCancel", "keyScan", "keyKeep", "keyFarmSkip", "keyFarmCard" }
+for _, name in ipairs(KEYS) do
     local fn = E[name]
     E[name] = function(...)
         if not E.restartFirst() then

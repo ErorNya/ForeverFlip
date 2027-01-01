@@ -17,12 +17,16 @@ globals = {
 
 -- The game's and other addons' names the addon reads. Look a new one up for both clients before adding it.
 read_globals = {
+    -- Farm: loot, the way and the maps
+    "C_FriendList", "C_Minimap", "C_TaxiMap", "GetInstanceInfo", "GetLootSourceInfo", "GetPlayerFacing", "GetUnitSpeed",
+    "IsFishingLoot", "IsInInstance", "IsIndoors", "Menu", "UnitIsAFK", "UnitOnTaxi", "WorldMapFrame",
     "ATTACHMENTS_MAX_RECEIVE", "ATTACHMENTS_MAX_SEND", "AUCTIONATOR_PRICE_DATABASE",
     "AUCTIONATOR_SHOPPING_LISTS", "AddonCompartmentFrame", "Ambiguate", "AuctionHouseFrame", "Auctionator",
     "AutoLootMailItem", "AuxForeverAPI", "BANK_CONTAINER", "BackdropTemplateMixin", "BreakUpLargeNumbers",
     "BugGrabber", "BuyMerchantItem", "BuybackItem", "C_AddOnProfiler", "C_AddOns", "C_AuctionHouse",
     "C_CVar", "C_ChatInfo", "C_Container", "C_CraftingOrders", "C_DurationUtil", "C_EncodingUtil",
-    "C_GameRules", "C_Intl", "C_Item", "C_Map", "C_MerchantFrame", "C_PlayerInfo", "C_QuestLog", "C_RestrictedActions",
+    "C_GameRules", "C_Intl", "C_Item", "C_Map", "C_MapExplorationInfo", "C_MerchantFrame", "C_PlayerInfo", "C_QuestLog",
+    "C_RestrictedActions",
     "C_Spell", "C_SpellBook", "C_SuperTrack", "C_Texture", "C_Timer", "C_TooltipInfo", "C_TradeSkillUI",
     "CanAffordMerchantItem", "CanMerchantRepair", "ChatEdit_GetActiveWindow", "ChatEdit_InsertLink",
     "ChatFontNormal", "ChatFrame1", "ChatFrameUtil", "ChatFrame_AddMessageEventFilter", "ClearCursor",
@@ -36,10 +40,11 @@ read_globals = {
     "GameFontHighlightSmall", "GameFontNormal", "GameFontNormalSmall", "GameLimitedMode_IsActive",
     "GameTooltip", "GamepadMode", "GetAddOnInfo", "GetAddOnMemoryUsage", "GetAddOnMetadata",
     "GetAutoCompleteRealms", "GetBindingKey", "GetBuildInfo", "GetBuybackItemInfo", "GetBuybackItemLink",
-    "GetCVar", "GetCVarBool", "GetChannelList", "GetChannelName", "GetChatWindowInfo", "GetCurrentBindingSet",
+    "GetCVar", "GetCVarBool", "GetChannelList", "GetChannelName", "GetChatWindowInfo", "MenuUtil", "GetCurrentBindingSet",
     "GetCurrentKeyBoardFocus", "GetCurrentRegionName", "GetCursorInfo", "GetCursorPosition", "GetFramerate",
     "GetInboxHeaderInfo", "GetInboxInvoiceInfo", "GetInboxItem", "GetInboxItemLink", "GetInboxNumItems",
-    "GetItemCount", "GetItemInfo", "GetLocale", "GetLootSlotInfo", "GetLootSlotLink", "GetMerchantItemInfo",
+    "GetItemCount", "GetItemInfo", "GetLocale", "GetLootSlotInfo", "GetLootSlotLink",
+    "GetMerchantFilter", "GetMerchantItemID", "GetMerchantItemInfo", "LE_LOOT_FILTER_ALL", "LE_LOOT_FILTER_CLASS",
     "GetMerchantItemLink", "GetMerchantItemMaxStack", "GetMerchantNumItems", "GetMinimapZoneText",
     "GetMoney", "GetMouseButtonClicked", "GetNormalizedRealmName", "GetNumAddOns", "GetNumBuybackItems",
     "GetNumGroupMembers", "GetNumLootItems", "GetNumTrainerServices", "GetPhysicalScreenSize",

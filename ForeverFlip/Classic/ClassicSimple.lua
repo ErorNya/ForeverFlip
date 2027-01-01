@@ -68,6 +68,7 @@ ForeverFlip.classicWindow(function()
         UI.padWindow(w)
         return w
     end
+    S.window = window -- the Farm window of the open world is one of these
 
     -- The auction house's height and scale, whatever the player or another add-on made them.
     local function matchHouse(w)
@@ -385,6 +386,7 @@ ForeverFlip.classicWindow(function()
             rows = auctionRows,
             empty = "You have no auctions.",
         },
+        { id = "farm", label = "Farm", new = true },
     }
 
     local tabOf, select_, readSellPrices, bindTab = UI.common.simpleControls(TABS, state)
@@ -396,6 +398,10 @@ ForeverFlip.classicWindow(function()
     end
 
     local function primary()
+        if state.tab == "farm" then
+            UI.simple.farm.press()
+            return
+        end
         if state.tab == "buy" then
             if state.selected then
                 UI.buyDeal(state.selected, "all")
@@ -417,25 +423,27 @@ ForeverFlip.classicWindow(function()
     -- A tab with the art of the tab's menu entries, laid out as the game's category buttons: the button
     -- is 21 high, its plate 32 (the art has an empty strip below), the selection and highlight 21. A
     -- plate stretched over the button drew the caption low and the selection below the other tabs.
-    local function tabButton(parent, width, caption)
+    local function tabButton(parent, caption, font)
         local b = CreateFrame("Button", nil, parent)
-        b:SetSize(width, 21)
-        local function art(layer, atlas, w, h, point, x)
+        b:SetSize(90, 21)
+        local function art(layer, atlas, high, out)
             local t = b:CreateTexture(nil, layer)
             t:SetAtlas(atlas)
-            t:SetSize(w, h)
-            t:SetPoint(point, b, point, x, 0)
+            t:SetHeight(high)
+            t:SetPoint("TOPLEFT", b, "TOPLEFT", -out, 0)
+            t:SetPoint("TOPRIGHT", b, "TOPRIGHT", out, 0)
             return t
         end
-        art("BACKGROUND", "auctionhouse-nav-button", width + 4, 32, "TOPLEFT", -2)
-        b.selected = art("ARTWORK", "auctionhouse-nav-button-select", width, 21, "LEFT", 0)
+        art("BACKGROUND", "auctionhouse-nav-button", 32, 2)
+        b.selected = art("ARTWORK", "auctionhouse-nav-button-select", 21, 0)
         b.selected:SetBlendMode("ADD")
-        art("HIGHLIGHT", "auctionhouse-nav-button-highlight", width, 21, "LEFT", 0)
-        local label = text(b, "GameFontNormal")
-        label:SetPoint("CENTER", b, "CENTER", 0, 0)
-        label:SetText(caption)
+        art("HIGHLIGHT", "auctionhouse-nav-button-highlight", 21, 0)
+        b.label = text(b, font or "GameFontNormal")
+        b.label:SetPoint("CENTER", b, "CENTER", 0, 0)
+        b.label:SetText(caption)
         return b
     end
+    S.tabButton = tabButton
 
     -- Shift-click, as on the game's own items: into the chat line while one is typed, else the item's
     -- name goes into the auction house's search box and the Buy tab searches for it.
@@ -516,6 +524,111 @@ ForeverFlip.classicWindow(function()
             end
         end)
         return r
+    end
+
+    -- The Farm tab (UI.common.farmSheet): as many of the same rows as fit over its figures, the place under the name.
+    local FARM_ROWS = 6
+    local function farmList(area, sheet)
+        local rows, offset, shown = {}, 0, nil
+        local function wheel(_, delta)
+            offset = offset - delta
+            UI.refresh()
+        end
+        local top = CreateFrame("Frame", nil, area)
+        top:SetPoint("TOPLEFT")
+        top:SetSize(WIDTH - 20 - GUTTER, 1)
+        local bar = UI.scrollBar(area, top, FARM_ROWS * ROW, function(to)
+            offset = to
+            UI.refresh()
+        end, wheel)
+        sheet.wheel = wheel
+        for i = 1, FARM_ROWS do
+            local r = createRow(area, i)
+            r.keepRow = nil
+            r:SetPoint("TOPLEFT", area, "TOPLEFT", 0, -(i - 1) * ROW)
+            r.place = r.detail
+            r.detail = text(r, "GameFontHighlightSmall")
+            r.value:ClearAllPoints()
+            r.value:SetPoint("TOPRIGHT", r, "TOPRIGHT", -8, -4)
+            r.detail:SetPoint("BOTTOMRIGHT", r, "BOTTOMRIGHT", -8, 4)
+            r.place:SetPoint("RIGHT", r.detail, "LEFT", -8, 0)
+            r.place:SetJustifyH("LEFT")
+            r.place:SetWordWrap(false)
+            r:SetScript("OnClick", function(self)
+                F.Engine.input()
+                F.FarmView.choose(shown.view, self.id)
+                UI.refresh()
+            end)
+            rows[i] = r
+        end
+        local empty = area:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+        empty:SetPoint("LEFT", 30, 20)
+        empty:SetPoint("RIGHT", -30, 20)
+        sheet.rows, sheet.empty = rows, empty
+        return function(content)
+            if not shown or shown.view ~= content.view then
+                offset = 0
+            end
+            shown = content
+            local list = content.rows
+            offset = math.max(0, math.min(offset, #list - FARM_ROWS))
+            for i, r in ipairs(rows) do
+                local e = list[i + offset]
+                r:SetShown(e ~= nil)
+                r.key = e and e.key or nil
+                if e then
+                    UI.common.farm.shortRow(r, e, content.on)
+                    r.name:SetText(e.name .. (r.units ~= "" and " " .. UI.C.good .. r.units .. "|r" or ""))
+                end
+            end
+            bar.update(offset, #list, FARM_ROWS)
+            empty:SetText(content.empty or "")
+            empty:SetShown(#list == 0)
+        end
+    end
+
+    local function createFarm(w, panel)
+        local frame = CreateFrame("Frame", nil, panel)
+        local height = HEIGHT - 88 - 40 - 38
+        frame:SetPoint("TOPLEFT", 4, -33)
+        frame:SetSize(WIDTH - 20, height)
+        frame:Hide()
+        local sheet = UI.common.farm.sheet(UI.common.farm.classicKit({
+            frame = frame,
+            width = WIDTH - 20,
+            height = height,
+            views = { "all", "gather", "vendors", "map", "run", "runs" },
+            tab = 21,
+            under = 40,
+            facts = 23,
+            say = 34,
+            line = 22,
+            gap = 3,
+            short = true,
+            list = farmList,
+            sell = function()
+                state.tab, state.offset = "sell", 0
+                UI.refresh()
+            end,
+            setMain = function(spec)
+                w.main:SetText(spec and spec.label or L("Start run"))
+                w.main:SetEnabled(spec ~= nil and not spec.off)
+            end,
+        }))
+        return sheet
+    end
+
+    local function refreshFarm(w)
+        w.say:SetText(L("Pick what to farm."))
+        w.sub:SetText(UI.houseName())
+        UI.common.refreshProgress(w)
+        w.scan:SetText(UI.common.scanCaption())
+        w.scan:SetEnabled(UI.scanReady())
+        for _, t in ipairs(TABS) do
+            w.tabs[t.id].selected:SetShown(t.id == "farm")
+        end
+        w.main.gate(nil)
+        w.farm.refresh()
     end
 
     local function progressBar(w)
@@ -613,13 +726,20 @@ ForeverFlip.classicWindow(function()
         panel:SetPoint("TOPLEFT", w, "TOPLEFT", 6, -88)
         panel:SetPoint("BOTTOMRIGHT", w, "BOTTOMRIGHT", -6, 40)
         w.tabs = {}
-        local third = (WIDTH - 20) / #TABS
+        -- My auctions is twice as long as Buy: each tab takes the room its words need.
+        local bar, list = CreateFrame("Frame", nil, panel), {}
+        bar:SetPoint("TOPLEFT", 4, -8)
+        bar:SetSize(WIDTH - 20, 21)
         for i, t in ipairs(TABS) do
-            local b = tabButton(panel, third - 2, L(t.label))
+            local b = tabButton(panel, L(t.label))
             bindTab(b, t.id, i)
-            b:SetPoint("TOPLEFT", panel, "TOPLEFT", 4 + (i - 1) * third, -8)
-            w.tabs[t.id] = b
+            if t.new then
+                UI.common.newPlate(b, true)
+                UI.common.newTip(b)
+            end
+            w.tabs[t.id], list[i] = b, b
         end
+        UI.common.farm.spread(list, bar, 0, 0, WIDTH - 20, 2, 16)
         local page = CreateFrame("Frame", nil, panel)
         page:SetAllPoints(panel)
         w.list = page
@@ -643,7 +763,13 @@ ForeverFlip.classicWindow(function()
             w.rows[i] = createRow(page, i)
         end
         w:EnableMouseWheel(true)
-        w:SetScript("OnMouseWheel", wheel)
+        w:SetScript("OnMouseWheel", function(_, delta)
+            if state.tab == "farm" then
+                w.farm.wheel(w, delta)
+            else
+                wheel(w, delta)
+            end
+        end)
         w.empty = page:CreateFontString(nil, "OVERLAY", "GameFontDisableLarge")
         w.empty:SetPoint("LEFT", page, "LEFT", 30, 20)
         w.empty:SetPoint("RIGHT", page, "RIGHT", -30, 20)
@@ -660,6 +786,7 @@ ForeverFlip.classicWindow(function()
         w.main:SetPoint("BOTTOMRIGHT", w, "BOTTOMRIGHT", -8, 9)
         w.second = action(w, "Check all", 116, secondary)
         w.second:SetPoint("RIGHT", w.main, "LEFT", -4, 0)
+        w.farm = createFarm(w, panel)
         wheelPost(w)
         UI.common.gatePost(w.main)
         -- The button is greyed while a post is on its way: the wheel must still be held and released.
@@ -794,9 +921,29 @@ ForeverFlip.classicWindow(function()
         end
     end
 
+    -- A page of Farm in this window (UI.common.farm.openAt). False while the window is not the one in use.
+    function UI.common.openSimpleFarm(view)
+        local w = UI.simple
+        if not (w and w:IsShown()) then
+            return false
+        end
+        state.tab, state.offset, w.farm.view = "farm", 0, view
+        UI.refresh()
+        return true
+    end
+
     function UI.refreshSimple(tick)
         local w = UI.simple
         if not (w and w:IsShown()) then
+            return
+        end
+        local farming = state.tab == "farm"
+        w.farm.frame:SetShown(farming)
+        w.list:SetShown(not farming)
+        w.second:SetShown(not farming)
+        if farming then
+            state.visible, state.deals, w.approve = {}, nil, false
+            refreshFarm(w)
             return
         end
         -- The Sell tab's items, read from the bags once for the whole refresh.

@@ -139,6 +139,21 @@ D.DEFAULTS = {
     allTransfer = true,
     allShop = true,
     allDisenchant = true,
+    -- Farm
+    farmTime = 20, -- minutes to spend, 0 without a limit
+    farmGold = true, -- only goods the player can pay for now are in the sum
+    farmPanel = true, -- the card of the run on the screen
+    farmSmall = false, -- its one-line form
+    farmPlace = false, -- { x, y } from the middle of the screen, once it was moved
+    farmLock = false, -- the card stays where it is
+    farmWorld = "both", -- on the game's world map: "both", "ore", "herb", "run" (its stops alone) or "off"
+    farmDots = "run", -- on the minimap, the same choices
+    farmCan = true, -- only what the player's skill can gather
+    farmTip = true, -- price and own rate in the tooltip of a vein or plant
+    farmSkip = true, -- a run goes on by itself from a stop where nothing is
+    farmCrowded = true, -- ask to go on when a run meets far more empty stops than usual
+    farmAddons = true, -- places and merchants of GatherMate2, GatherLite and Questie, while they are installed
+    farmShare = false, -- tell others which zone is farmed and see theirs; off until the player agrees
     -- The unit each number of Rules.FIELDS is saved in: "percent" or "exact".
     settingsUnits = F.Rules.nativeUnits(),
 }

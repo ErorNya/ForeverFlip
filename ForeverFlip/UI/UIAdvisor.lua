@@ -1,5 +1,5 @@
--- Forever Flip window: the Advisor pages (F.Advisor): Plan, Stock review, Gathering, To learn, Houses,
--- Rivals and Warehouse. One page with seven views (advisor:<view>), each its own table over one chart and one
+-- Forever Flip window: the Advisor pages (F.Advisor): Plan, Stock review, To learn, Houses,
+-- Rivals and Warehouse. One page with six views (advisor:<view>), each its own table over one chart and one
 -- action bar; the figures come from F.Advisor, which never touches the window. Locals of the earlier
 -- UI files come through UI.shared.
 local UI = ForeverFlip.UI
@@ -14,8 +14,6 @@ local text = S.text
 local nameOf = S.nameOf
 
 UI.advisorView = "plan"
-UI.advisorGather = "mining"
-UI.advisorStock = "chars"
 
 local VIEWS = {
     plan = {
@@ -44,20 +42,6 @@ local VIEWS = {
         { "Result", 168.6, nil, "What all of it brings at that price after the cut, less what it cost.", money = true },
         { "Days", 71.9, nil, "Days the market needs to take all of it (Est./day)." },
         { "Do", 107.9, nil, "Sell now, wait, hold, or take it to a merchant." },
-    },
-    gather = {
-        { "Name", nil, nil, "Materials of the profession chosen below." },
-        { "Price", 113.8, nil, "The usual price of one unit.", money = true },
-        { "Est./day", 111.6, nil, "Units the market takes a day." },
-        {
-            "Market a day",
-            152.6,
-            nil,
-            "Gold a day the market pays for it: more than it is worth to gather is not sold.",
-            money = true,
-        },
-        { "You have", 111.6, nil, "Units in your bags, bank and mail." },
-        { "Long price", 165.6, nil, "The price over the last weeks (30-day average).", money = true },
     },
     houses = {
         { "Name", nil, nil, "Items cheap in one auction house of the realm that sell in another." },
@@ -102,13 +86,6 @@ local VIEWS = {
         { "To learn", 121, nil, "The trainer's price, or the cheapest recipe on sale.", money = true },
         { "From", 220, nil, "Who teaches it, or the recipe to buy." },
         { "Pays back", 110, nil, "Crafts until the profit has paid for learning it." },
-    },
-    merchants = {
-        { "Name", nil, nil, "Items merchants sell only a few of at a time." },
-        { "Merchant", 200, nil, "Who sells it." },
-        { "Zone", 180, nil, "Where." },
-        { "Price", 110, nil, "The merchant's price of one.", money = true },
-        { "A visit", 130, nil, "What the most seen at once brings on the auction house after the cut.", money = true },
     },
 }
 
@@ -184,8 +161,6 @@ local REASON = {
     scan = { nil, "No prices here yet: the other advice needs them." },
     details = { nil, "The deals that fit your budget, with what they should bring." },
 }
-
-local GROUP = { mining = "Mining", herbalism = "Herbalism", skinning = "Skinning", cloth = "Cloth" }
 
 local function money(c)
     return U.finite(c) and U.money(math.floor(c + 0.5)) or "—"
@@ -622,25 +597,6 @@ function UI.createAdvisor(p)
         UI.showSellers(names)
     end)
     UI.advisorMore = UI.barMenu(bar, { UI.advisorButtons.sellers })
-    -- What the view lists: the materials of a profession, or whose stock.
-    UI.advisorKind = UI.selectField(bar, 118, function()
-        if UI.advisorView == "stock" then
-            return { { L("Characters"), "chars" }, { L("Merchants"), "merchants" } }, UI.advisorStock
-        end
-        local items = {}
-        for i, g in ipairs(F.Advisor.GATHER_ORDER) do
-            items[i] = { L(GROUP[g]), g }
-        end
-        return items, UI.advisorGather
-    end, function(kind)
-        if UI.advisorView == "stock" then
-            UI.advisorStock = kind
-        else
-            UI.advisorGather = kind
-        end
-        UI.refresh()
-    end)
-    UI.advisorKind:SetHeight(UI.PAGE_ROW)
 end
 
 -- What stands under the table of the view shown, and the room the table leaves for it.
@@ -657,13 +613,9 @@ local function layoutPage()
     UI.advisorButtons.hardcore:SetShown(guard)
     UI.advisorButtons.history:SetShown(view == "houses")
     UI.advisorButtons.sellers:SetShown(view == "rivals")
-    UI.advisorKind:SetShown(view == "gather" or view == "stock")
-    if view == "gather" or view == "stock" then
-        UI.advisorKind.show()
-    end
     UI.barButtons(
         UI.advisorBar,
-        { UI.advisorKind, UI.advisorButtons.history },
+        { UI.advisorButtons.history },
         { UI.advisorMore, UI.advisorButtons.hardcore, UI.advisorGo }
     )
     list.footerHeight = plan and 0 or UI.TABLE_FOOT
@@ -879,42 +831,6 @@ function refresh.positions(t)
     end
 end
 
-function refresh.gather(t)
-    local g = UI.advisorGather
-    local all = F.Advisor.visible("gather", F.Advisor.gathering(g))
-    local lines = { string.format(L("%s: what the market pays for, most gold a day first."), L(GROUP[g])) }
-    for i, p in ipairs(F.Advisor.processing(g)) do
-        if i > 3 then
-            break
-        end
-        lines[#lines + 1] = string.format(
-            L("%s: %s%d%% against selling the materials (%s)."),
-            p.name,
-            p.gain >= 0 and "+" or "",
-            UI.pct(p.gain),
-            L(p.gain > 0.1 and "craft it" or "sell the materials")
-        )
-    end
-    showList(t, "gather", all, function(e, column)
-        return ({ column == 1 and nameOf(e.key), e.usual, e.perDay, e.market, e.have, e.long })[column]
-    end, function(r, e)
-        r.advisorHideTab, r.advisorHideRow = "gather", e
-        r.key = e.key
-        r.icon:SetTexture(icon(e.id))
-        r.name:SetText(nameOf(e.key))
-        r.cols[1]:SetText(money(e.usual))
-        r.cols[2]:SetText(e.perDay and UI.perDay(e.perDay) or "—")
-        r.cols[3]:SetText(money(e.market))
-        r.cols[4]:SetText(e.have > 0 and e.have or "—")
-        r.cols[5]:SetText(money(e.long))
-    end, table.concat(lines, "\n"))
-    if #all == 0 then
-        t.explain(L("No prices of these materials yet: a full scan gives them."), UI.scanStep(true))
-    else
-        t.empty:Hide()
-    end
-end
-
 function refresh.houses(t)
     local all, scopes = F.Advisor.houses("page")
     local status = F.Advisor.housesStatus()
@@ -1054,9 +970,6 @@ local function holdersText(e)
     return table.concat(names, " / ")
 end
 
-local STOCK_NOTE =
-    "Characters: every item your characters of this realm hold. Merchants: items sold a few at a time, and what a visit brings on the auction house."
-
 function refresh.chars(t)
     local all = F.Advisor.visible("chars", F.Advisor.warehouse())
     showList(t, "chars", all, function(e, column)
@@ -1069,7 +982,7 @@ function refresh.chars(t)
         r.cols[1]:SetText(holdersText(e))
         r.cols[2]:SetText(e.total)
         r.cols[3]:SetText(money(e.value))
-    end, L(STOCK_NOTE))
+    end, L("Every item your characters of this realm hold."))
     if #all == 0 then
         t.explain(
             L(
@@ -1112,27 +1025,6 @@ function refresh.learn(t)
     end
 end
 
-function refresh.merchants(t)
-    local all = F.Advisor.visible("merchants", F.Advisor.limited())
-    showList(t, "merchants", all, function(e, column)
-        return ({ e.key and nameOf(e.key, nil, e.name) or e.name, e.npc, e.zone, e.price, e.visit })[column]
-    end, function(r, e)
-        r.advisorHideTab, r.advisorHideRow = "merchants", e
-        r.key, r.historyID = e.key, e.id
-        r.icon:SetTexture(icon(e.id))
-        r.name:SetText(e.key and nameOf(e.key, nil, e.name) or e.name)
-        r.cols[1]:SetText(e.npc or "—")
-        r.cols[2]:SetText(e.zone or "—")
-        r.cols[3]:SetText(money(e.price))
-        r.cols[4]:SetText(signed(e.visit))
-    end, L(STOCK_NOTE))
-    if #all == 0 then
-        t.explain(L("No merchant with limited stock seen yet: open a merchant's window to record it."))
-    else
-        t.empty:Hide()
-    end
-end
-
 -- The warning on My items and Undercuts when a seller not worth fighting is the cheapest.
 function UI.rivalLine(key)
     local name, under = F.Advisor.rivalOn(key)
@@ -1157,7 +1049,7 @@ function UI.refreshAdvisor()
     local view = UI.advisorView or "plan"
     local name = view
     if view == "stock" then
-        name = UI.advisorStock
+        name = "chars"
     end
     for key, t in pairs(UI.advisorTables) do
         t.show(key == name)
@@ -1184,10 +1076,7 @@ function UI.refreshAdvisor()
             positions = A.positions,
             rivals = A.rivals,
             learn = A.learnable,
-            gather = function()
-                return A.gathering(UI.advisorGather)
-            end,
-            stock = UI.advisorStock == "merchants" and A.limited or A.warehouse,
+            stock = A.warehouse,
         }
         for tab, read in pairs(sources) do
             if tab ~= view then

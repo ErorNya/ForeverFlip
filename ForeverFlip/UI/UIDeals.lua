@@ -2775,6 +2775,15 @@ function UI.dealChipCounts(relayout, current, score, counts)
         undercuts = function()
             return F.Trade.undercutList and #F.Trade.undercutList() or 0
         end,
+        ["farm:all"] = UI.common.farm.counter("allRows"),
+        ["farm:gather"] = UI.common.farm.counter("gatherRows"),
+        ["farm:vendors"] = UI.common.farm.counter("vendorRows"),
+        ["farm:run"] = function()
+            return #F.Farm.runs()
+        end,
+        ["farm:runs"] = function()
+            return #F.Farm.sessions(F.FarmView.days.runs)
+        end,
     }
     for _, chip in ipairs(UI.chips or {}) do
         local row, id = chip.row, chip.row.id

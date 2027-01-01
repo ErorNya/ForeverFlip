@@ -254,6 +254,7 @@ class SettingsFitTests(unittest.TestCase):
         "messages",
         "display",
         "tooltips",
+        "farm",
         "keys",
         "data",
         "developer",

@@ -483,6 +483,7 @@ local function bookVendorSale(job, v)
     if type(F.db.toVendor) == "table" then
         F.db.toVendor[v.key] = nil -- marked by the anti-undercut: sold now
     end
+    F.Farm.onSale(v.key, v.count, v.price, T.paidUnits(c, v.key))
     local p = c.positions[v.key]
     if p and p.qty > 0 then
         local name, qty = savedName(p.name, v.key), math.min(v.count, p.qty)

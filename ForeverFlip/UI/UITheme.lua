@@ -2780,7 +2780,7 @@ function T.fitChip(row, width)
 end
 
 -- The count at the right of a menu entry (the site's .b): grey, violet on the open entry, red when
--- it asks for action. Nil or zero hides it.
+-- it asks for action. Nil or zero hides it. A word instead of a count stands out on every entry.
 function T.badge(row, value, red)
     local b = rawget(row, "ffBadge")
     if not b then
@@ -2791,13 +2791,14 @@ function T.badge(row, value, red)
         row.ffBadge = b
     end
     local n = tonumber(value)
-    local shown = n ~= nil and n > 0
-    b.text:SetText(shown and tostring(n) or "")
+    local word = type(value) == "string" and not n
+    local shown = word or n ~= nil and n > 0
+    b.text:SetText(word and value or shown and tostring(n) or "")
     b.text:SetShown(shown)
-    local on = row.selected and row.selected.IsShown and row.selected:IsShown()
+    local on = word or row.selected and row.selected.IsShown and row.selected:IsShown()
     b.box:set(red and "badge-red" or on and "badge-on" or "badge")
     b.box:show(shown)
-    local c = (red or on) and C.white or C.muted
+    local c = word and C.panel or (red or on) and C.white or C.muted
     b.text:SetTextColor(c[1], c[2], c[3])
     return b
 end

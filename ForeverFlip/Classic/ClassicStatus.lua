@@ -358,6 +358,7 @@ ForeverFlip.classicWindow(function()
         if UI.refreshMaterialPopup then
             UI.refreshMaterialPopup()
         end
+        UI.refreshFarmAway()
         local f = UI.frame
         if not f then
             return
@@ -409,6 +410,8 @@ ForeverFlip.classicWindow(function()
             UI.refreshJournal()
         elseif UI.section == "advisor" then
             UI.refreshAdvisor()
+        elseif UI.section == "farm" then
+            UI.refreshFarm()
         elseif UI.section == "settings" then
             if UI.settingsTab == "keys" then
                 UI.refreshKeys()

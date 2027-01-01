@@ -155,8 +155,10 @@ or the [journal in Ukrainian](.github/assets/screenshots/journal-uk.png).
   - Sales are tracked auction by auction.
   - Profit counts the auction cut and the deposit risk.
 - **Shopping list:** your items and your price; cheaper lots become deals. Add by Shift-click, name or item ID.
-- **Advisor:** what to do next with your gold, stock and time: a ranked plan, stock review, gathering,
+- **Advisor:** what to do next with your gold, stock and time: a ranked plan, stock review,
   other auction houses, rivals and every character's stock.
+- **Farm:** where to gather and which merchants to visit in the time you have, a map with every known place and your own routes, an arrow to the next stop, and what each run
+  really sold for. Places of ore and herbs come with the addon for the old zones of WoW Forever; elsewhere it learns them from your finds and through Sync.
 - **Disenchant deals** for enchanters.
 - **Bids** on auctions about to end.
 - **Crafting and Levelling.** Price a recipe or plan, check your bags and choose which materials

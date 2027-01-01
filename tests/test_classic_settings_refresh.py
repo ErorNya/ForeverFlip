@@ -15,7 +15,7 @@ class ClassicSettingsRefreshTests(unittest.TestCase):
             for i, page in ipairs(pages) do ids[i] = page[1] .. "=" .. page[2] end
             assert(table.concat(ids, ",") ==
                 "settings:presets=Profile,settings=Buying,settings:checks=Deal checks,settings:safety=Selling,settings:scan=Scanning," ..
-                "settings:messages=Alerts,settings:display=Interface,settings:tooltips=Tooltips," ..
+                "settings:messages=Alerts,settings:display=Interface,settings:tooltips=Tooltips,settings:farm=Farm," ..
                 "settings:keys=Shortcuts,settings:data=Data")
             UI.show("settings:safety")
             assert(UI.settingsTab == "safety")

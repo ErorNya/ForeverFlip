@@ -311,6 +311,51 @@ Form.SWITCHES = {
         "Items you can own only a few of",
         "A deal holds no more of a unique item than this character can still carry. The rest could not be taken out of the mail.",
     },
+    farmPanel = {
+        "Show the run card",
+        "On the screen while a run is on",
+        "An arrow to the next stop, your loot and the gold an hour. Off: the run is counted all the same, on the Run page.",
+    },
+    farmSmall = {
+        "Small card",
+        "One line: arrow, distance, worth",
+        "The buttons and the last stops are left out. The card's own button switches it too.",
+    },
+    farmLock = {
+        "Lock the card",
+        "It cannot be dragged by accident",
+        "Off: drag the card by any part of it. On: clicks go through it to the world.",
+    },
+    farmSkip = {
+        "Leave empty stops by itself",
+        "After a few seconds with nothing there",
+        "No addon can read the dots of the minimap. So the card counts down where you stand and gather nothing: 4 seconds with Find Minerals or Find Herbs on, 10 without, never in a fight.",
+    },
+    farmCrowded = {
+        "Ask when stops are empty",
+        "Several in a row, more than usual",
+        "Someone may farm the same way. The card then names a quiet zone and you choose whether to go there.",
+    },
+    farmTip = {
+        "Price on veins and plants",
+        "In their tooltip in the world",
+        "The price of the material and what you gather of it in an hour in this zone.",
+    },
+    farmCan = {
+        "Only what I can gather",
+        "Hides what your skill is too low for",
+        "Counts for the dots of ore and herbs on the world map and the minimap.",
+    },
+    farmAddons = {
+        "Use other addons' places",
+        "GatherMate2, GatherLite and Questie",
+        "While they are installed, places and merchants our own list does not have are added from them. Nothing of theirs is saved or sent.",
+    },
+    farmShare = {
+        "Share runs and stock",
+        "See where it is crowded",
+        "Forever Flip users of your server see which zone you farm, and you see theirs. Turning it on first shows what is sent.",
+    },
     disenchantKnown = {
         "Only if I can disenchant",
         "Disenchant deals on this character",
@@ -343,6 +388,10 @@ end
 function UI.optionSet(setting, on)
     if setting == "sniper" then
         F.Deals.setSniper(on)
+    elseif setting == "farmShare" and on then
+        UI.common.farm.askShare() -- the player reads what is sent before anything is
+    elseif setting == "farmShare" then
+        UI.common.farm.share(false)
     elseif setting == "belowMin" then
         F.db.settings.belowMin = on and "hold" or "min"
     else
@@ -355,6 +404,12 @@ function UI.optionSet(setting, on)
         end
         if setting == "windowEdgeDock" and UI.win and UI.win.setEdgeDock then
             UI.win.setEdgeDock(on)
+        end
+        if setting == "farmAddons" then
+            F.FarmAddons.reset()
+        end
+        if setting:sub(1, 4) == "farm" then
+            F.Engine.emit("farmWay")
         end
         if setting == "minimapButton" and UI.updateMinimap then
             UI.updateMinimap()

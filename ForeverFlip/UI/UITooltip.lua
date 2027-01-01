@@ -754,7 +754,7 @@ function UI.disenchantLow(id, now)
     return math.floor(total)
 end
 
-function UI.chainFor(key, id, advice, now, qty, crafts, plan)
+function UI.chainFor(key, id, advice, now, qty, crafts, plan, way)
     local c = chainEntry(key)
     local net = advice and (advice.belowFloor and advice.marketNet or advice.net)
     local vendor, post, disenchant = advice and advice.vendor, advice and advice.post, advice and advice.disenchant
@@ -768,6 +768,7 @@ function UI.chainFor(key, id, advice, now, qty, crafts, plan)
         and c.qty == qty
         and c.post == post
         and c.plan == plan
+        and c.way == way
         and c.duration == F.db.settings.duration
         and c.vendor == vendor
         and c.disenchant == disenchant
@@ -797,10 +798,11 @@ function UI.chainFor(key, id, advice, now, qty, crafts, plan)
         vendor = vendor,
         disenchant = disenchant,
         craft = craft,
+        way = way,
     })
     c.at, c.net, c.qty, c.chain = now, net, qty, chain
     c.post, c.vendor, c.disenchant = post, vendor, disenchant
-    c.plan, c.duration = plan, F.db.settings.duration
+    c.plan, c.way, c.duration = plan, way, F.db.settings.duration
     c.craft, c.name = craft and craft.value, craft and craft.name
     return chain
 end
@@ -957,9 +959,6 @@ local function recommendation(chain, way)
         return shortLabel(of.auction) .. " " .. L("or") .. " " .. shortLabel(of.vendor), nil, way, of.auction
     elseif of[way] then
         local r, close = of[way], false
-        if r.unlikely then
-            return nil, nil, way, r
-        end
         for _, other in ipairs(chain.routes) do
             close = close or other ~= r and other.value >= r.value * 0.97
         end
@@ -1479,7 +1478,13 @@ function UI.common.tipOrder(tooltip, id, section, grey)
     end
 end
 
-function UI.common.tipTrend(tooltip, h, now, ref, grey, line)
+-- Whether the tooltip sends the item away now: to a merchant, or to its last buyers before the holiday ends.
+function UI.common.tipLeaving(id, now, route)
+    return route == "vendor" or F.Season.lastDays(id, now) or F.Season.resaleOver(id, now)
+end
+
+-- `leaving`: the tooltip says to sell the item to a merchant or before the holiday ends, so a dip is no reason to wait.
+function UI.common.tipTrend(tooltip, h, now, ref, grey, line, leaving)
     -- The usual price against the long 30-day one (Market.longTrend), once it is a week old.
     local trend, ratio, long = F.Market.longTrend(h, now)
     if trend then
@@ -1498,7 +1503,7 @@ function UI.common.tipTrend(tooltip, h, now, ref, grey, line)
             0.6,
             0.25
         )
-    elseif trend == "dip" then
+    elseif trend == "dip" and not leaving then
         tipLine(
             tooltip,
             "  "
@@ -1823,7 +1828,7 @@ function UI.tooltipLines(tooltip, data)
         way, open = UI.common.tipWay(key, id, bound)
     end
     local best, _, bestRoute, bestEntry, close =
-        recommendation(UI.chainFor(key, id, chainAdvice, now, sellQty, crafts, plan), way)
+        recommendation(UI.chainFor(key, id, chainAdvice, now, sellQty, crafts, plan, way), way)
     if view and U.finite(view.cost) and (view.qty or 0) > 0 then
         offerLines(view, section, line)
         if view.exit > 0 then
@@ -1863,6 +1868,8 @@ function UI.tooltipLines(tooltip, data)
             tooltip:AddLine("    " .. UI.C.warn .. UI.common.choiceNote() .. "|r", 1, 1, 1, true)
         elseif left then
             tooltip:AddLine("    " .. grey(left), 1, 1, 1, true)
+        elseif bestRoute == "auction" and bestEntry.unlikely then
+            tooltip:AddLine("    " .. grey(UI.common.unlikelyNote(bestEntry)), 1, 1, 1, true)
         end
     elseif not view and prefs.tooltipRecommendation ~= false and bestEntry and bestEntry.unlikely then
         tipLine(tooltip, "  " .. L("Recommendation"), TIP_GOLD .. L("hold, nothing sells now") .. "|r", 0.9, 0.72, 0.3)
@@ -1900,7 +1907,15 @@ function UI.tooltipLines(tooltip, data)
         end
     end
     if ref and prefs.tooltipReferences ~= false then
-        UI.common.tipTrend(tooltip, h, now, ref, grey, line)
+        UI.common.tipTrend(
+            tooltip,
+            h,
+            now,
+            ref,
+            grey,
+            line,
+            UI.common.tipLeaving(id, now, not view and best and bestRoute)
+        )
     end
     if not h and not bound and prefs.tooltipDemand ~= false then
         UI.common.tipGearDemand(

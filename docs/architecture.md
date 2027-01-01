@@ -73,7 +73,7 @@ namespace, here written as `F`.
 | `Mail.lua` | `F.Mail` | Paced looting of auction house mail; reading every auction mail once for the books; filling the letter the player writes with stock to sell (`Mail.attach`, never sends). |
 | `Analytics.lua` | `F.Analytics` | Own results, market lists (cached per scan), realm gold and stock, CSV export. |
 | `Season.lua` | `F.Season` | 25 December to 4 January: the dates, the Winter Veil goods and when they stop being a resale, the greeting, the figures of the 2026 card. |
-| `Merchant.lua` | `F.Merchant` | What the shopping list wants from a merchant, merchant → auction house offers, buying from a merchant, items bought back, what merchants really pay (buyback list). |
+| `Merchant.lua` | `F.Merchant` | What the shopping list wants from a merchant, merchant → auction house offers (one list for the merchant window and the card of a run), buying from a merchant, items bought back, what merchants really pay (buyback list). |
 | `Disenchant.lua` | `F.Disenchant` | Disenchanting table, own disenchant results, material value (essence forms), disenchant deals. Essences that pay to turn into their other form (`DE.conversions`), and the journal entry once they are turned. |
 | `Crafting.lua` | `F.Crafting` | Recipes from profession windows, merchant prices, recipe profits, materials to the shopping list. |
 | `Levelling.lua` | `F.Levelling` | The profession levelling plan: which recipes to craft from the current skill to a target, ranks, what to learn and buy. Also trainers' prices, the recipes worth learning now, and who levels on a material (`P.users`, `P.materials`). |
@@ -81,7 +81,16 @@ namespace, here written as `F`.
 | `Share.lua` | `F.Share` | Shared scans: snapshot, text form, addon messages, the realm channel (ask / have / request), receiving and merging. |
 | `ShareSections.lua` | `F.Share` | The binary form of a scan between two clients with 0x38 (FF5): writing and reading a section, a slice at a time. Sends nothing and merges nothing. |
 | `ShareCheck.lua` | `F.Share` | `/ff client`: whispers from the player to the player through the queue of `Share.lua`, and what came back of them. |
-| `Advisor.lua` | `F.Advisor` | What to do next: the plan (gold a minute), turnover of deals, the stock review (sell now / wait / hold), the sniper's catch (`sniperStats`), prices that learn from sell-through, what to gather, other houses of the realm, rivals named by price checks, every character's stock, limited merchants, the craft queue, the login report. Calls no game API but `Compat`'s. |
+| `Advisor.lua` | `F.Advisor` | What to do next: the plan (gold a minute), turnover of deals, the stock review (sell now / wait / hold), the sniper's catch (`sniperStats`), prices that learn from sell-through, other houses of the realm, rivals named by price checks, every character's stock, limited merchants, the craft queue, the login report. Calls no game API but `Compat`'s. |
+| `FarmRoute.lua` | `F.FarmRoute` | **Pure maths:** the text form of places, stops out of places, the loop and the part of it that fits a time. `tools/make_places.py` runs the same file before a release. |
+| `Farm.lua` | `F.Farm` | What enters the bags and where it came from, runs (one under way, up to five set aside) and visits to dungeons, own rates, what loot is worth, and which sales belong to which run. |
+| `FarmTrip.lua` | `F.FarmTrip` | The places of a zone (bundled, own, shared), the loop or the player's own route over several zones, the next stop, merchants on the way, flights, mailboxes and the seconds to a place. Also when a stop counts as empty (`T.LOOK`, `T.SEARCH`), how many usually are (`T.odds`) and what a change of layer does (`T.onLayer`). |
+| `FarmWalk.lua` | `F.FarmWalk` | The way on foot to a goal on WoW Forever, from `Data/WalkForever.lua`: first over blocks of 8 x 8 squares, then over the squares and floors in them, in slices of 3 ms (`W.work`). `W.lead` gives the next corner, the yards left and the next climb, cave, ship, lift or portal. Without the data, as on Retail, `FarmTrip` keeps the straight line. |
+| `FarmStock.lua` | `F.FarmStock` | Merchants: who sells what where, what was on the shelf, when it is back, and the best of several for one item. |
+| `FarmAddons.lua` | `F.FarmAddons` | Places and merchants of GatherMate2, GatherLite and Questie, read while they are installed, in slices, from 10 seconds after login. Keeps only what the bundled list lacks, in memory alone. An addon that raises an error is left alone for the session. |
+| `FarmShare.lua` | `F.FarmShare` | What players tell each other about zones and shelves, in the game and through Sync. Sends nothing before the player agreed. |
+| `FarmPlan.lua` | `F.FarmPlan` | What pays now in the player's time: the rows of the pages, the trip and the zones, worked out in slices (`P.work`). `E.update` calls `P.prepare` before the page is opened, and while a page waits for its first list (`P.waited`) each frame gives it at least `P.SLICE` ms, also during a scan or a fight. Prices of another house are never shown. |
+| `FarmView.lua` | `F.FarmView` | What a page says, once for every look: rows, the sentence, the button, the facts beside the chart. The Map page keeps which map it shows and what another page sent the player there for (`V.at`). |
 | `Raw.lua` | `F.Raw` | Full scans auction by auction for the Sync helper; import of community data, a slice a frame at login. |
 | `Report.lua` | `F.Report` | The bug report text: versions, house, changed settings, errors, last requests and messages; no character or account name. |
 | `Transfer.lua` | `F.Transfer` | Between houses: the trip from the faction's auction house to the neutral one and back (plan within money and bag slots, shopping entries at the buying house, stock held out of the posting queues until the selling house). |
@@ -108,7 +117,11 @@ namespace, here written as `F`.
 | `UICrafting.lua` | `F.UI` | Crafting page. |
 | `UILevelling.lua` | `F.UI` | Professions → Levelling page. |
 | `UIJournal.lua` | `F.UI` | Journal page, and the question before a purchase leaves the journal in both windows. |
-| `UIAdvisor.lua` | `F.UI` | Advisor pages: Plan, Stock review, Gathering, To learn, Houses, Rivals, Warehouse. |
+| `UIAdvisor.lua` | `F.UI` | Advisor pages: Plan, Stock review, To learn, Houses, Rivals, Warehouse. |
+| `UIFarm.lua` | `F.UI.common.farm` | What the buttons of a Farm page do in every look, the consent to sharing, and the pages of the Modern window. |
+| `UIFarmSheet.lua` | `F.UI.common.farm.sheet` | The Farm page in one panel, for Simple and for the small window of Classic 3.5. |
+| `UIFarmMap.lua` | `F.UI.common.farmMap` | Dots, lines and clicks on the page's map, and dots and lines on the world map and the minimap, their filter menus, the button on the world map, and the tooltip of a vein. It draws in frames of its own over the game's maps. The one on the world map stands on level 2010: above the explored ground (2002) and the areas of quests, below the game's first pins (2014). |
+| `UIFarmRun.lua` | `F.UI.common.farmRun` | The card of a run and the questions it asks. |
 | `UISettingsForm.lua` | `F.UI.common.form` | What both windows' Settings pages share: number boxes with their unit and draft, saving all or nothing, profile cards' texts, the package dialogs, the switches' words. |
 | `UISettings.lua` | `F.UI` | Settings pages of the Modern window; `ClassicSettings.lua` draws the Classic ones. |
 | `UISettingSearch.lua` | `F.UI.common` | The search field of Settings in both windows: it reads the names and explanations off the pages and leads to the row. |

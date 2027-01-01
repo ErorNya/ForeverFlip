@@ -662,6 +662,7 @@ function T.onOwned()
             local unit = a.price or l.price
             local gross = a.total and a.total * qty / math.max(a.qty, 1) or unit * qty
             local net = M.net(gross, 1)
+            F.Farm.onSale(l.key, qty, net, T.paidUnits(c, l.key), l.scope)
             local cost = F.Data.sale(c, l.key, l.name, qty, net, clock())
             F.Data.log(c, {
                 at = clock(),

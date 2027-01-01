@@ -35,6 +35,72 @@ uses the same names as the welcome page and Sync.
   steps when they are run.
 - The [0x39 record](release-3.9.0.md) says what was checked before and after publication, as the [0x38 record](release-3.8.0.md) does for 0x38.
 
+## Farm, built 31 December, not merged and not released
+
+The maintainer gave the word to build the whole plan on 31 December, without GatherMate2_Data. It is on the branch `ff-farm` of the addon and of Sync. The plan is
+`docs/plans/ff-farm-tab-2026-12-28.md` in the workspace. Nothing of it was checked in the game (T273 to T337).
+
+- What it does and where it stands is in the [guide](user-guide.md#farm). The code is `Modules/Farm*.lua`, `UI/UIFarm*.lua` and `Classic/ClassicFarm.lua`; see the [architecture](architecture.md).
+- Places of ore and herbs come from CMaNGOS classic-db and, since 1 January, from players' recordings. WoW Forever's old zones kept their maps, so they fit. Its
+  new zones have only what players met there, and Retail starts with no places. The player's own finds fill them at once, and places two players found come through Sync once a week.
+- On 1 January 2027 the maintainer asked for a page with every place, a route of one's own, several runs in the table of Run, and merchants led to by the run itself. All of it is on the
+  branch. Decided on the way: a route holds 100 stops, five runs can wait, a run with merchants alone ends at the auction house and leaves no entry in My runs, and a route over several
+  zones teaches no rate, because its gold an hour belongs to none of them. **Set waypoint** still puts the game's pin, but does not open the game's map.
+- Later that day the maintainer stood at a stop in Ban'ethil Barrow Den with no vein. The place is right, but Teldrassil keeps up about 3 veins in 14 places. A run now leaves an empty stop by itself and offers
+  another layer after an empty loop, and the map on M shows the places and the run with a button to hide them. The game tells no addon what the minimap shows. `Minimap:UpdateMouseoverAtPoint` could be
+  made to, but only in 1.60.1 of WoW Forever: it is not in Retail and is listed as removed in 1.60.2, so nothing is built on it. These changes are in the build installed on WoW Forever on 1 January at 17:27.
+- On 1 January the maintainer found Morrowgrain at Mathrengyl Bearwalker, a druid trainer. The list had read what a quest's pouch holds as goods of the trainer. Since then a merchant's
+  good needs proof (`tools/make_merchants.py`; the numbers stand below). Black-market agents are left out, because their prices are
+  not those of the client. The same check showed that about 1,700 places of the source stand in spawn groups nobody had read, so Un'Goro, Burning Steppes, both Plaguelands and Silithus
+  had no ore. They have now (4,318 places of ore instead of 3,377, and 10,443 of herbs).
+- Later that day all bundled lists were compared with each other, with their sources and with the client's tables of build 71619. What was wrong and how it is kept right: a spot where the maps of two zones
+  overlap gets its zone from the five nearest named spots of AllTheThings (28% were wrong, now 0.6%); merchants stand where the old databases have them when AllTheThings shows the cities
+  of a later expansion; of two counts of a limited good the smaller is used; rich thorium needs 275, the small vein 245; the second list of merchants (`Data/Merchants.lua`) is gone, and Buy
+  materials, Crafting and Farm read one; `Data/NoDisenchant.lua` comes from the client's own flag. `tests/test_farm_data.py` holds these. Not proved by any second source: the skill for
+  Demonsage and Marefoil, which is set to 300 with care. `Data/Suffixes.lua` is still of build 71091.
+- Later on 1 January the card told the maintainer at Melea in Darnassus that her goods are not sold there. They are. The addon read her window before the client had loaded the goods, and it also
+  said "not sold" where the gain had only fallen below the least worth a line. Now it reads again until every row is known, a filter in the window or a limited good that has sold out is no proof, and a
+  price that fell has a sentence of its own. Old "not sold" notes in saved data are ignored, because nobody can tell which of them were wrong.
+- At Vinasia in Darnassus the merchant window and the card contradicted each other: eight goods with Padded Bracers first in the window, Thin Cloth Bracers and "maybe 76s 46c" on the card. They were two
+  calculations. The window sorted by profit and bought within the spending limits, the card kept the goods and the order planned on the way, by return for the money. Now `Merchant.offers` is the only list at an open
+  merchant and the card reads it (`Merchant.shown`, `FarmTrip.shop`). What the run came for stays on it by the rule of Farm, and "maybe" is said only on the way.
+- On 1 January the maintainer saw Selling say AH and the tooltip say Vendor for the same Holiday Spirits. `Trade.sellWay` is the one source: `Market.chainRoutes` lists its way even when lost deposits
+  take all of the sale, and `Advisor.review` asks it too. So without a fresh price check the Advisor also keeps a resale a merchant would pay more for, as Selling does. `Season.resaleOver` ends the
+  waiting for holiday goods on 31 December. `tests/test_one_way.py` holds the three together.
+- The same day Farm, Vendors kept its old figures after a full scan. The plan was worked out again, but from quotes up to a minute old, and then passed for current until the next change. Every pass reads
+  its prices anew now (23 ms in slices instead of 15), and rows are made again when the client loads a name, so "item:2521" turns into the name within a second or two. See `tests/test_farm_scan.py`.
+- On the map of Teldrassil the maintainer could hardly see the copper: pale orange on brown. Ore is now blue (12D8FF) and herbs pink (FF4FC3), chosen on a picture of that map and on green, snowy, sandy and
+  dark copies of it, and measured for colour-blind players. Green for herbs was tried and left, because it fades on forest maps. The dark rim is part of the picture (`Codex-mapmarks.tga`), so a dot is still
+  one texture. The way between stops is a light line with a dark edge instead of violet. Merchants stand on the Farm map as squares with a bag (`FarmStock.onMap`, `FarmView.shops`). The game's own map
+  and the minimap show no merchants: the card leads to them, and the maintainer wanted no mark there for that.
+- On 1 January the maintainer asked that the arrow does not lead into a wall, that it names the foot of a climb and the mouth of a cave, and that the map draws the way. `tools/walk` works out from the client's own
+  files where one can walk. Rebuild after a map change, in this order: `python tools/walk/seeds.py <sources> <cache>` (the sources folder of `make_places.py`), `node tools/walk/ground.mjs <game> wowf <cache>`,
+  `node tools/walk/walk.mjs <cache>`, `node tools/walk/pack.mjs <cache> <game> wowf`, `stylua ForeverFlip/Data`, about a minute in all. Of the creatures of 2006, 94% in the Eastern Kingdoms and 93% in Kalimdor stand within 2 yards of a
+  floor it found. Of 400 to 500 random pairs of places on each continent 97 to 99.6% have a way. Known gaps: some caves are cut off (Irontree Cavern, parts of Ironforge), then the arrow is straight; lifts, the tram and
+  the portal of Teldrassil are written by hand in `links.mjs`; the loop's own lines stay straight; no way leads to another continent except by a ship or zeppelin of the same map.
+- The same day a dot stood some 11 yards from a vein in a cave of Teldrassil. The recordings hold where the player stood, to a tenth of a percent, so the list cannot be more exact. A find of one's own now stands for the
+  nearest listed place of the material within 30 yards (`FarmTrip.MOVED`).
+- Farm stands second in the menu, under Deals, with a **NEW** plate and a tooltip that warns of mistakes, as the maintainer asked on 1 January. `new = true` in `UI.GROUPS` and in the tabs of Simple turns both on;
+  take it out once Farm has been checked in the game. Simple keeps the order of its tabs.
+- Runs can be deleted (`Farm.drop`, `Farm.undrop`), asked for the same day. There is no question before it, because **Undo** stands beside the button.
+- The same day both games got lists of their own. WoW Forever: 907 merchants and 11,870 goods, 9,770 of them recorded in a window by its players, 847 from AllTheThings alone and 1,288 that only the
+  two databases of 2006 have (marked, not counted). 891 of the 907 were met by players, all within 100 yards of the spot on the list. Retail: 428 merchants and 1,438 goods out of AllTheThings,
+  1,079 of them also in TrinityCore's database at the same merchant; where both know the spot they agree within 20 yards for 349 of 358. Gear prices of Retail are worked out as the client does it
+  (`tools/make_prices.py`) and fit 99% of 11,684 selling prices the addon had noted.
+- No list of Midnight's veins and plants may be used: TrinityCore has none, and VoidGather is offered only on CurseForge, which refused the request, so its licence was not read. TrinityCore has places of older expansions
+  (3,424 in Northrend, 3,406 in Outland); they are not in the addon, because Farm on Retail knows the materials of Midnight only.
+- GatherMate2, GatherLite and Questie are read live (`Modules/FarmAddons.lua`), never copied into the package, the saved data, sharing or Sync. TSM and AllTheThings are not read: TSM adds
+  nothing to the client's prices, and AllTheThings' goods are in the list already.
+- The first figures of a zone are marked ~ and are careful on purpose. The player's own rate replaces them within an hour of farming.
+- What one player reports is shown and never counted. A second player or an own visit has to confirm it.
+- Sharing is off until the player reads what is sent and agrees. Sync has a switch of its own, because its issues on GitHub are public and carry the GitHub name.
+- The aggregator reads farm uploads only after Sync's code with `farm_data.py` is on its main branch. Until then uploads wait as open issues.
+- The Advisor's Gathering page and its list of merchants moved into Farm. `db.limited` is not written any more and stays in the file for an older version.
+- A review on the evening of 1 January found three mistakes, fixed with tests: the first page of Farm failed for a character who can gather nothing, a run after one material was never counted by
+  other players, and a chest with ore or herbs in it was learned as a vein. Object numbers learned from a chest before that stay in `F.db.farm.objects`, because nothing in the file tells them from a vein.
+- No migration was needed: `F.db.farm` and `F.db.stock` are new tables.
+- The farm assistant on the site comes after the first version, as agreed.
+
 ## After 0x40b, not released
 
 Four reports two players made on Discord on 31 December. The maintainer asked to check and fix all of them. Each was traced in the simulated client first.
@@ -44,6 +110,8 @@ Four reports two players made on Discord on 31 December. The maintainer asked to
   scan its finds were never checked. What a full scan offers with no sale seen stays out of the sniper on purpose. Not checked in the game.
 - Profit days changed at midnight UTC (T261). They follow the player's clock now, and migration 21 moves what the journal still holds. Price history stays on UTC
   days, because it is shared with other players and the site. Tested under six time zones. Not checked in the game.
+- The Sniper button is grey away from the auction house and the card says Sniper on, not running (T292). The maintainer chose grey over a button that says it waits.
+  Not checked in the game.
 - The window opens away from the auction house (T262). The table headers came from a template the game loads with its auction house, so they use another one now.
   The Classic 3.5 look cannot do it, because its page is a part of the game's window. Not checked in the game.
 - Full scans of other addons are read again (T263). The maintainer decided on 31 December that **Read other addons' full scans** is on for everyone, also after an
@@ -216,8 +284,8 @@ Time the first gear tooltip both during and after the background pass. Compare t
 The maintainer published the first beta on 26 December, the second on 28 December and the third on 29 December with the checks named below still open. The site runs the matching change
 (`2f28b71`) since the same evening, so the maintainer's linked Sync gets the site's Est./day in the new format. The public Sync does not ask for it.
 
-- Buy materials: an Auction / Merchant switch and a "?" with a map pin (`Data/Merchants.lua`, read from ForeverDB on
-  25 December; visited merchants in `F.db.sellers`). Not checked in the game: the pin and the map opening, the switch in both looks.
+- Buy materials: an Auction / Merchant switch and a "?" with a map pin (the nearest seller of `Data/TradersForever.lua`;
+  visited merchants in `F.db.sellers` stand before it). Not checked in the game: the pin and the map opening, the switch in both looks.
 - Selling: a picked item fills in all units though the listing cap has room for fewer. Not checked in the game.
 - Journal and profit follow materials into what was made of them (T173): used-up rows, one chain and one lot for a run of the same craft, enchants
   without a product, supplies bought in the game's own merchant window (T174). Not checked in the game. Two things are still not followed:

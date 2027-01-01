@@ -922,6 +922,17 @@ function P.learnable()
     return out
 end
 
+-- What the last plan the player looked at still has to buy: units by item. Farm counts them as needed.
+P.wantedAt = 0
+function P.want(plan)
+    local out = {}
+    for _, row in ipairs(plan and P.shopping(plan, P.have, P.price) or {}) do
+        out[row.item] = row.buy > 0 and row.buy or nil
+    end
+    P.wanted, P.wantedAt = out, P.wantedAt + 1
+    return plan
+end
+
 function P.now(line, skill, target, route)
     local rank, maxRank = P.skillOf(line)
     local known, specs = {}, {}

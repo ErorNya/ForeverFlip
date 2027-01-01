@@ -135,7 +135,7 @@ class NewFileTests(unittest.TestCase):
     def test_every_key_and_button_repeats_the_notice_until_the_restart(self):
         bindings = (ADDON / 'Bindings.xml').read_text(encoding='utf-8')
         calls = re.findall(r'ForeverFlip\.Engine\.\w+\(\)', bindings)
-        self.assertEqual(len(calls), 6)
+        self.assertEqual(len(calls), 8)
         lua = client('History.lua')
         lua.execute('''fire('ADDON_LOADED', 'ForeverFlip')
         notices = 0

@@ -264,6 +264,15 @@ function C.readable(t)
     return ok and can == true
 end
 
+-- Lets the right mouse button through a frame, so the camera turns over it too. The game refuses this in combat.
+function C.passRight(frame)
+    if not frame.SetPassThroughButtons or C.combatLockdown() then
+        return false
+    end
+    frame:SetPassThroughButtons("RightButton")
+    return true
+end
+
 -- A diagnostic reading only. A missing or unreadable flag is unknown.
 function C.combatLockdown()
     if type(InCombatLockdown) == "function" then
@@ -1370,6 +1379,24 @@ function C.merchantGoods(i)
     }
 end
 
+-- The number of one of the merchant's goods. His link comes only once the client has loaded the item, the number
+-- with the window itself.
+function C.merchantItemID(i)
+    local id = GetMerchantItemID and GetMerchantItemID(i)
+    if id then
+        return id
+    end
+    local link = GetMerchantItemLink and GetMerchantItemLink(i)
+    return link and tonumber(link:match("item:(%d+)"))
+end
+
+-- Whether the window shows all he sells. The game's filter starts on the player's class, and merchants of gear still
+-- show the gear of every class under it; a specialization or "Binds when equipped" hides the rest.
+function C.merchantShowsAll()
+    local filter = GetMerchantFilter and GetMerchantFilter()
+    return filter == nil or filter == LE_LOOT_FILTER_ALL or filter == LE_LOOT_FILTER_CLASS
+end
+
 function C.merchantCount()
     return GetMerchantNumItems and GetMerchantNumItems() or 0
 end
@@ -1586,18 +1613,366 @@ function C.unpackText(data)
     return ok and C.inflate(out) or nil
 end
 
--- Where the player stands: the map and the spot on it (0-1). Nil inside instances.
-function F.Compat.playerSpot()
-    local map = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
-    local at = map and C_Map.GetPlayerMapPosition and C_Map.GetPlayerMapPosition(map, "player")
-    if not at then
+-- Maps, riding and loot (Farm)
+-- What the client answers, or nothing: the function may be missing, fail, or answer with a secret value.
+local function told(fn, ...)
+    if type(fn) ~= "function" then
         return nil
     end
-    return map, at.x, at.y
+    local ok, a, b, c, d = pcall(fn, ...)
+    if not ok or C.secret(a) or C.secret(b) or C.secret(c) or C.secret(d) then
+        return nil
+    end
+    return a, b, c, d
 end
 
--- The game's map pin on a spot, and the map opened there. Replaces the player's own pin.
-function F.Compat.showSpot(map, x, y)
+local function vector(v)
+    if not C.readable(v) then
+        return nil
+    end
+    local x, y = v.x, v.y
+    if C.secret(x) or C.secret(y) or not U.finite(x) or not U.finite(y) then
+        return nil
+    end
+    return x, y
+end
+
+-- Where the player stands: the map and the spot on it (0-1). Nil inside instances.
+function F.Compat.playerSpot()
+    local map = C_Map and told(C_Map.GetBestMapForUnit, "player")
+    local x, y = C.spotOn(map)
+    if x then
+        return map, x, y
+    end
+end
+
+-- The player's spot on one map (0-1), also when the client would name a cave or a city on it instead.
+function C.spotOn(map)
+    if not (map and C_Map) then
+        return nil
+    end
+    return vector(told(C_Map.GetPlayerMapPosition, map, "player"))
+end
+
+function C.mapInfo(map)
+    local info = map and C_Map and told(C_Map.GetMapInfo, map)
+    if C.readable(info) and type(info.name) == "string" and not C.secret(info.name) then
+        return info.name, info.mapType, info.parentMapID
+    end
+end
+
+-- The zone the player is in: a cave or a district answers with the zone it belongs to. Nil in instances.
+function C.zoneMap()
+    local map = C_Map and told(C_Map.GetBestMapForUnit, "player")
+    local zone, dungeon = 3, 4
+    if Enum and Enum.UIMapType then
+        zone, dungeon = Enum.UIMapType.Zone or zone, Enum.UIMapType.Dungeon or dungeon
+    end
+    for _ = 1, 6 do
+        local _, kind, parent = C.mapInfo(map)
+        if not kind or kind == dungeon then
+            return nil
+        elseif kind <= zone then
+            return kind == zone and map or nil
+        end
+        map = parent
+    end
+end
+
+-- The size of a map in yards.
+function C.mapSize(map)
+    local wide, high = told(C_Map and C_Map.GetMapWorldSize, map)
+    if U.finite(wide) and U.finite(high) and wide > 0 and high > 0 then
+        return wide, high
+    end
+end
+
+-- The levels the game names for a zone.
+function C.mapLevels(map)
+    local low, high = told(C_Map and C_Map.GetMapLevels, map)
+    if U.finite(low) and low > 0 then
+        return low, high
+    end
+end
+
+-- A spot of a map in yards of its continent, so places of two zones can be compared: continent, x, y.
+function C.worldSpot(map, x, y)
+    if not (C_Map and C_Map.GetWorldPosFromMapPos and CreateVector2D) then
+        return nil
+    end
+    local continent, at = told(C_Map.GetWorldPosFromMapPos, map, CreateVector2D(x, y))
+    local north, west = vector(at)
+    if continent and north then
+        return continent, north, west
+    end
+end
+
+-- The direction the player faces, in radians counted against the clock from north.
+function C.facing()
+    local a = told(GetPlayerFacing)
+    return U.finite(a) and a or nil
+end
+
+-- Yards a second: now, and when running (riding, when mounted).
+function C.speed()
+    local now, run = told(GetUnitSpeed, "player")
+    if U.finite(now) then
+        return now, U.finite(run) and run or nil
+    end
+end
+
+-- Under a roof or in a cave.
+function C.indoors()
+    return told(IsIndoors) == true
+end
+
+-- "Alliance" or "Horde".
+function C.faction()
+    return (told(UnitFactionGroup, "player"))
+end
+
+function C.onTaxi()
+    return told(UnitOnTaxi, "player") == true
+end
+
+function C.away()
+    return told(UnitIsAFK, "player") == true
+end
+
+function C.level()
+    local n = told(UnitLevel, "player")
+    return U.finite(n) and n > 0 and n or nil
+end
+
+-- The dungeon, raid or delve the player is in: its name and kind. Nil in the open world.
+function C.instance()
+    local inside, kind = told(IsInInstance)
+    if inside ~= true or kind == "none" then
+        return nil
+    end
+    local name = told(GetInstanceInfo)
+    return type(name) == "string" and name ~= "" and name or kind or "?", kind
+end
+
+-- The flight points of a map the player's side uses: { id, name, x, y }.
+function C.flightPoints(map)
+    local list = told(C_TaxiMap and C_TaxiMap.GetTaxiNodesForMap, map)
+    local mine = told(UnitFactionGroup, "player")
+    local sides = { [1] = "Horde", [2] = "Alliance" }
+    local out = {}
+    for _, node in ipairs(C.readable(list) and list or {}) do
+        local x, y = vector(node.position)
+        local side = sides[node.faction or 0]
+        if x and not node.isUndiscovered and (not side or side == mine) then
+            out[#out + 1] = { id = node.nodeID, name = node.name, x = x, y = y }
+        end
+    end
+    return out
+end
+
+-- The picture of a zone as the game's own map draws it: its width and height in pixels and the pieces, each
+-- { file, x, y, width, height, right, bottom }, where the last two say how much of the file is used. What the player
+-- has explored comes after the ground, because it lies on it.
+function C.mapArt(map)
+    local layers = told(C_Map and C_Map.GetMapArtLayers, map)
+    local layer = C.readable(layers) and layers[1]
+    local tileW, tileH = layer and layer.tileWidth, layer and layer.tileHeight
+    if not (U.finite(tileW) and U.finite(tileH) and tileW > 0 and tileH > 0) then
+        return nil
+    end
+    local out = {}
+    -- The last file of a row or a column is only as large as it has to be: a power of two from 16.
+    local function side(part, tile, whole)
+        local size = whole and tile or 16
+        while size < part do
+            size = size * 2
+        end
+        return part / size
+    end
+    local function lay(files, x, y, width, height, whole)
+        local columns = math.ceil(width / tileW)
+        for i, file in ipairs(files) do
+            local column, row = (i - 1) % columns, math.floor((i - 1) / columns)
+            local w, h = math.min(tileW, width - column * tileW), math.min(tileH, height - row * tileH)
+            if h > 0 then
+                out[#out + 1] =
+                    { file, x + column * tileW, y + row * tileH, w, h, side(w, tileW, whole), side(h, tileH, whole) }
+            end
+        end
+    end
+    local ground = told(C_Map.GetMapArtLayerTextures, map, 1)
+    if not C.readable(ground) or not ground[1] then
+        return nil
+    end
+    lay(ground, 0, 0, layer.layerWidth, layer.layerHeight, true)
+    local explored = told(C_MapExplorationInfo and C_MapExplorationInfo.GetExploredMapTextures, map)
+    for _, part in ipairs(C.readable(explored) and explored or {}) do
+        if not part.isShownByMouseOver then
+            lay(part.fileDataIDs, part.offsetX, part.offsetY, part.textureWidth, part.textureHeight)
+        end
+    end
+    return layer.layerWidth, layer.layerHeight, out
+end
+
+-- The map the game opens from a spot of another one (0-1): a zone of a continent, a city of a zone.
+function C.mapAt(map, x, y)
+    local info = map and C_Map and told(C_Map.GetMapInfoAtPosition, map, x, y)
+    local id = C.readable(info) and info.mapID
+    return U.finite(id) and id or nil
+end
+
+-- The maps right under one: { id, name, kind }.
+function C.mapKids(map)
+    local list = map and C_Map and told(C_Map.GetMapChildrenInfo, map)
+    local out = {}
+    for _, info in ipairs(C.readable(list) and list or {}) do
+        if C.readable(info) and U.finite(info.mapID) and type(info.name) == "string" then
+            out[#out + 1] = { id = info.mapID, name = info.name, kind = info.mapType }
+        end
+    end
+    return out
+end
+
+-- Where a map lies on a larger one, as shares of it: left, right, top, bottom.
+function C.mapRect(map, top)
+    local left, right, high, low = told(C_Map and C_Map.GetMapRectOnMap, map, top)
+    if U.finite(left) and U.finite(right) and U.finite(high) and U.finite(low) and right > left and low > high then
+        return left, right, high, low
+    end
+end
+
+-- The map of the whole world.
+function C.topMap()
+    local id = told(C_Map and C_Map.GetFallbackWorldMapID)
+    return U.finite(id) and id > 0 and id or nil
+end
+
+-- The light the game lays over the zone under the pointer: { file, atlas, right, bottom (the used part of the file),
+-- wide, high, x, y (shares of the map) }. Nil where there is none.
+function C.mapLight(map, x, y)
+    local ask = C_Map and C_Map.GetMapHighlightInfoAtPosition
+    if type(ask) ~= "function" then
+        return nil
+    end
+    local got = { pcall(ask, map, x, y) }
+    for i = 2, 9 do
+        if C.secret(got[i]) then
+            return nil
+        end
+    end
+    local file, atlas = got[2], got[3]
+    for i = 4, 9 do
+        if not U.finite(got[i]) then
+            return nil
+        end
+    end
+    if not got[1] or not (U.finite(file) and file > 0 or atlas) or got[6] <= 0 or got[7] <= 0 then
+        return nil
+    end
+    return {
+        file = file,
+        atlas = atlas or nil,
+        right = got[4],
+        bottom = got[5],
+        wide = got[6],
+        high = got[7],
+        x = got[8],
+        y = got[9],
+    }
+end
+
+-- Whether the minimap turns with the player.
+function C.minimapTurns()
+    return told(documented(C_CVar, "GetCVarBool", GetCVarBool), "rotateMinimap") == true
+end
+
+-- Addons may not read the map here (the game's restriction called Map).
+function C.mapClosed()
+    local kind = Enum and Enum.AddOnRestrictionType and Enum.AddOnRestrictionType.Map
+    local ask = C_RestrictedActions and C_RestrictedActions.IsAddOnRestrictionActive
+    return kind ~= nil and told(ask, kind) == true
+end
+
+-- What a loot slot comes from: the kind the game writes in the GUID
+-- ("GameObject", "Creature", "Item") and the number of that object or enemy. The function is in both
+-- clients and in no documentation.
+function C.lootSource(slot)
+    local guid = told(GetLootSourceInfo, slot)
+    if type(guid) ~= "string" then
+        return nil
+    end
+    local kind, rest = guid:match("^(%a+)%-(.+)$")
+    local id = rest and rest:match("^%d+%-%d+%-%d+%-%d+%-(%d+)%-")
+    return kind, tonumber(id), guid
+end
+
+-- The number of the merchant (or any other NPC) at the open window.
+function C.npcID()
+    local guid = told(UnitGUID, "npc")
+    return type(guid) == "string" and tonumber(guid:match("^%a+%-%d+%-%d+%-%d+%-%d+%-(%d+)%-")) or nil
+end
+
+-- What the minimap tracks: { index, name, active, spell } of every kind the character has.
+function C.tracking()
+    local out = {}
+    local count = told(C_Minimap and C_Minimap.GetNumTrackingTypes)
+    for i = 1, U.finite(count) and count or 0 do
+        local info = told(C_Minimap.GetTrackingInfo, i)
+        if C.readable(info) and type(info.name) == "string" then
+            out[#out + 1] = { index = i, name = info.name, active = info.active == true, spell = info.spellID }
+        end
+    end
+    return out
+end
+
+-- Turns one kind of tracking on or off; only from the player's click.
+function C.track(index, on)
+    if C_Minimap and C_Minimap.SetTracking then
+        pcall(C_Minimap.SetTracking, index, on)
+    end
+end
+
+-- The yards from the middle of the minimap to its edge.
+function C.minimapRadius()
+    local yards = told(C_Minimap and C_Minimap.GetViewRadius)
+    return U.finite(yards) and yards > 0 and yards or nil
+end
+
+-- The number of the zone's General channel (1 among the channels the game makes itself), or nil when the player left it.
+function C.generalChannel()
+    local list = { told(GetChannelList) } -- number, name, disabled; number, ...
+    for i = 1, #list, 3 do
+        local info = told(C_ChatInfo and C_ChatInfo.GetChannelInfoFromIdentifier, tostring(list[i]))
+        if C.readable(info) and info.zoneChannelID == 1 then
+            return list[i]
+        end
+    end
+end
+
+-- Says something in a channel; only from the player's click on a button that shows the words.
+function C.sayIn(channel, text)
+    return C_ChatInfo ~= nil and pcall(C_ChatInfo.SendChatMessage, text, "CHANNEL", nil, tostring(channel))
+end
+
+-- Asks the server who is in a zone; only from the player's click, the answer comes with WHO_LIST_UPDATE.
+function C.askWho(zone)
+    if not (C_FriendList and C_FriendList.SendWho) then
+        return false
+    end
+    if C_FriendList.SetWhoToUi then
+        pcall(C_FriendList.SetWhoToUi, true) -- a long answer opens the game's window, a short one goes to the chat
+    end
+    return (pcall(C_FriendList.SendWho, string.format('z-"%s"', zone)))
+end
+
+-- How many players the last answer counted. The names in it are not read.
+function C.whoCount()
+    local shown, all = told(C_FriendList and C_FriendList.GetNumWhoResults)
+    return U.finite(all) and math.max(all, shown or 0) or shown
+end
+
+-- The game's map pin on a spot, and the map opened there unless `quiet`. Replaces the player's own pin.
+function F.Compat.showSpot(map, x, y, quiet)
     if not (C_Map and C_Map.SetUserWaypoint and CreateVector2D) then
         return
     end
@@ -1608,7 +1983,16 @@ function F.Compat.showSpot(map, x, y)
     if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then
         C_SuperTrack.SetSuperTrackedUserWaypoint(true)
     end
-    if C_Map.OpenWorldMap and not (InCombatLockdown and InCombatLockdown()) then
+    if not quiet then
+        F.Compat.openMap(map)
+    end
+    return true
+end
+
+-- The game's world map on a zone. It takes no such call in combat.
+function F.Compat.openMap(map)
+    if C_Map and C_Map.OpenWorldMap and not (InCombatLockdown and InCombatLockdown()) then
         C_Map.OpenWorldMap(map)
+        return true
     end
 end

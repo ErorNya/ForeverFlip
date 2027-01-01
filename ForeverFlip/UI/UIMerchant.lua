@@ -1516,18 +1516,15 @@ local function refreshOffers(view, offers)
                 row.gain:SetText(L("Shopping list"))
                 row.cost:SetText(cost)
             else
-                local unit, exit = U.noteMoney(o.unit), U.noteMoney(o.exit)
+                local unit, exit = U.noteMoney(o.unit), U.noteMoney(o.dust or o.exit)
                 fitLine(
                     row.prices,
-                    L("Vendor") .. " " .. unit .. " • " .. L("AH") .. " " .. exit,
+                    L("Vendor") .. " " .. unit .. " • " .. L(o.dust and "Disenchant" or "AH") .. " " .. exit,
                     unit .. " " .. UI.C.dim .. "->|r " .. exit
                 )
                 row.gain:SetText("+" .. U.money(math.floor(o.each)) .. " " .. L("each"))
                 row.cost:SetText(
-                    UI.perDay(o.perDay, true)
-                        .. "/"
-                        .. L("day")
-                        .. " • "
+                    (o.perDay and UI.perDay(o.perDay, true) .. "/" .. L("day") .. " • " or "")
                         .. L("Cost")
                         .. " "
                         .. U.noteMoney(math.ceil(o.unit * o.qty))

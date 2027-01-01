@@ -111,6 +111,7 @@ ForeverFlip.classicWindow(function()
             end
             local box = c.check(label, body, UI.optionChecked(key), function(self)
                 UI.optionSet(key, self:GetChecked() and true or false)
+                self:SetChecked(UI.optionChecked(key))
                 UI.refresh()
             end, step)
             box.label:SetText(box.label:GetText() .. Form.exclusive(key))
@@ -189,6 +190,7 @@ ForeverFlip.classicWindow(function()
         "messages",
         "display",
         "tooltips",
+        "farm",
         "keys",
         "data",
     }
@@ -227,6 +229,7 @@ ForeverFlip.classicWindow(function()
         UI.createMessageSettings(pages.messages)
         UI.createDisplaySettings(pages.display)
         UI.createTooltipSettings(pages.tooltips)
+        UI.createFarmSettings(pages.farm)
         UI.createKeySettings(pages.keys)
         UI.createDataSettings(pages.data)
         UI.fitSettings()
@@ -997,6 +1000,8 @@ ForeverFlip.classicWindow(function()
         { "FOREVERFLIP_CANCEL", "Cancel the next undercut auction" },
         { "FOREVERFLIP_SCAN", "Full scan" },
         { "FOREVERFLIP_KEEP", "Allow or forbid selling and posting", UI.common.KEEP_TIP },
+        { "FOREVERFLIP_FARM_SKIP", "Farm run: skip the stop" },
+        { "FOREVERFLIP_FARM_CARD", "Farm run: show or hide its card" },
     }
 
     function UI.bindingKey(command)
@@ -1198,6 +1203,60 @@ ForeverFlip.classicWindow(function()
             sync()
         end)
         sync()
+    end
+
+    -- The card of a run, the dots on the game's own maps, and what other players are told.
+    function UI.createFarmSettings(p)
+        local left, right = column(p, 1), column(p, 2)
+        left.heading("Run card")
+        left.switch("farmPanel")
+        left.switch("farmSmall")
+        left.switch("farmLock")
+        left.buttons("Position", { { "Reset", 70, UI.common.farmRun.home } })
+        left.heading("While you gather")
+        left.switch("farmSkip")
+        left.switch("farmCrowded")
+        left.switch("farmTip")
+        local function row(heading, choices, choose, read)
+            right.heading(heading)
+            local list = {}
+            for i, choice in ipairs(choices) do
+                list[i] = {
+                    choice[1],
+                    ({ run = 74, ore = 46, herb = 54, both = 50, off = 46 })[choice[2]],
+                    function()
+                        choose(choice[2])
+                        UI.syncFarm()
+                    end,
+                }
+            end
+            local buttons = right.buttons(nil, list)
+            return function()
+                for i, choice in ipairs(choices) do
+                    buttons[i]:SetEnabled(read() ~= choice[2])
+                end
+            end
+        end
+        local M = UI.common.farmMap
+        local world = row("Dots on the world map", M.WORLD_CHOICES, M.chooseWorld, M.worldMode)
+        local mini = row("Dots on the minimap", M.CHOICES, M.choose, M.mode)
+        right.switch("farmCan")
+        right.heading("Other addons")
+        right.switch("farmAddons")
+        right.heading("Farm sharing")
+        right.switch("farmShare")
+        function UI.syncFarm()
+            world()
+            mini()
+            for _, box in ipairs(p.optionBoxes) do
+                box:SetChecked(UI.optionChecked(box.setting))
+            end
+        end
+        p:SetScript("OnShow", function()
+            UI.refreshGeneralSettings()
+            UI.syncFarm()
+        end)
+        UI.syncFarm()
     end
 
     -- Data: what the saved file holds, what is hidden from the lists, settings as text, and the two

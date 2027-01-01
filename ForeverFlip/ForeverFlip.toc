@@ -30,7 +30,11 @@ Core\Util.lua
 Data\Suffixes.lua
 Data\NoDisenchant.lua
 Data\Supplies.lua
-Data\Merchants.lua
+Data\PlacesForever.lua [AllowLoadGameType camelot]
+Data\TradersForever.lua [AllowLoadGameType camelot]
+Data\WalkForever.lua [AllowLoadGameType camelot]
+Data\PlacesRetail.lua [AllowLoadGameType standard]
+Data\TradersRetail.lua [AllowLoadGameType standard]
 Data\Orders.lua
 Data\RecipeBook.lua
 Data\Levellers.lua
@@ -72,6 +76,15 @@ Modules\ShareSections.lua
 Modules\ShareCheck.lua
 Modules\Advisor.lua
 Modules\Transfer.lua
+Modules\FarmRoute.lua
+Modules\Farm.lua
+Modules\FarmWalk.lua
+Modules\FarmTrip.lua
+Modules\FarmStock.lua
+Modules\FarmAddons.lua
+Modules\FarmShare.lua
+Modules\FarmPlan.lua
+Modules\FarmView.lua
 Modules\DealAll.lua
 Modules\DealFilter.lua
 Modules\Orders.lua
@@ -99,6 +112,10 @@ UI\UICrafting.lua
 UI\UILevelling.lua
 UI\UIJournal.lua
 UI\UIAdvisor.lua
+UI\UIFarmMap.lua
+UI\UIFarm.lua
+UI\UIFarmSheet.lua
+UI\UIFarmRun.lua
 UI\UISettingsForm.lua
 UI\UISettings.lua
 UI\UISettingSearch.lua
@@ -141,3 +158,4 @@ Classic\ClassicMerchant.lua
 Classic\ClassicLauncher.lua
 Classic\ClassicTransfer.lua
 Classic\ClassicSimple.lua
+Classic\ClassicFarm.lua

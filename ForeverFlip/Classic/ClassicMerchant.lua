@@ -534,18 +534,14 @@ ForeverFlip.classicWindow(function()
                             .. U.money(o.unit)
                             .. dot
                             .. UI.C.soft
-                            .. L("AH")
+                            .. L(o.dust and "Disenchant" or "AH")
                             .. "|r "
-                            .. U.money(o.exit),
-                        U.money(o.unit) .. " " .. UI.C.dim .. "->|r " .. U.money(o.exit)
+                            .. U.money(o.dust or o.exit),
+                        U.money(o.unit) .. " " .. UI.C.dim .. "->|r " .. U.money(o.dust or o.exit)
                     )
                     local gain = UI.C.good .. "+" .. U.money(math.floor(o.each)) .. "|r"
-                    local perDay = string.format("~%.1f/%s", o.perDay, L("day"))
-                    fitLine(
-                        row.gain,
-                        gain .. " " .. UI.C.soft .. L("each") .. "|r" .. dot .. perDay,
-                        gain .. dot .. perDay
-                    )
+                    local perDay = o.perDay and dot .. string.format("~%.1f/%s", o.perDay, L("day")) or ""
+                    fitLine(row.gain, gain .. " " .. UI.C.soft .. L("each") .. "|r" .. perDay, gain .. perDay)
                     row.cost:SetText(L("Cost") .. ": " .. U.money(math.ceil(o.unit * o.qty)))
                 end
                 row.buy.offer = o
