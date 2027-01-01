@@ -2545,8 +2545,8 @@ end
 -- Keep the purchase origin when trimming movements; mark any missing history explicitly.
 D.LOT_EVENTS = 300
 local pendingEvents = setmetatable({}, { __mode = "k" })
-local MADE = { craft = true, disenchant = true }
-local TAKES = { sell = true, vendor = true, craft = true, disenchant = true }
+local MADE = { craft = true, disenchant = true, essence = true }
+local TAKES = { sell = true, vendor = true, craft = true, disenchant = true, essence = true }
 local function appendEvent(lot, event)
     lot.events = lot.events or {}
     local last = lot.events[#lot.events]

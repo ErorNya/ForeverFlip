@@ -153,6 +153,24 @@ class RecountTests(unittest.TestCase):
         assert(recount())
         assert(c.positions['c:10'] == p and p.qty == 10 and p.cost == 1000 and s.bought == 10 and s.spent == 1000)''')
 
+    def test_turned_essences_count_like_any_other_craft(self):
+        # 30 bought, 10 returned by a cancelled post and booked as a purchase, then 15 turned into the other form.
+        for op in ('craft', 'essence'):
+            with self.subTest(op=op):
+                run(DATA + f"local op = '{op}'" + '''
+                cloth(now - 3000, 'buy', 30, 3000, 'flip')
+                cloth(now - 2000, 'post', 10, 2000)
+                cloth(now - 1000, 'buy', 5, 1000)
+                cloth(now - 995, 'buy', 5, 1000)
+                D.convert(c, op, { { key = 'c:10', qty = 15 } }, { { key = 'i:31', name = 'Silk Bag', qty = 5 } }, now - 500)
+                local sale = cloth(now - 20, 'sell', 5, 1000)
+                assert(recount())
+                local p, lots = c.positions['c:10'], lotsOf('c:10')
+                assert(p.qty == 10 and p.cost == 1000 + 100, p.qty .. ' for ' .. p.cost)
+                assert(sale.profit == 500 and c.stats['c:10'].profit == 500, 'sold at the real cost: ' .. sale.profit)
+                assert(c.positions['i:31'].qty == 5, 'what was made stays')
+                assert(#lots == 1 and lots[1].left == 10 and lots[1].sold == 5 and lots[1].converted == 15, #lots)''')
+
 
 class MarkReturnsTests(unittest.TestCase):
     def test_only_invoice_purchases_of_own_posts_are_returns(self):
