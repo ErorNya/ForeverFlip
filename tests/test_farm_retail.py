@@ -6,11 +6,13 @@ import pathlib
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from farm_world import BASE
 from test_addon import ADDON, load_lua, runtime
 
 sys.path.insert(0, str(ADDON.parent / 'tools'))
+import make_gather  # noqa: E402
 import make_prices  # noqa: E402
 import make_retail  # noqa: E402
 
@@ -24,6 +26,180 @@ def retail(code):
 
 
 class ListTests(unittest.TestCase):
+    def test_reports_and_own_places_carry_no_marks_of_the_other_game(self):
+        retail('''
+        local T=F.FarmTrip local map=2405
+        local function ore(id) return id==237359 end
+        local base=#T.places(map,ore)
+        assert(base>0 and T.tally(map,ore)==base)
+        local a,b=F.FarmRoute.spot(.1,.2),F.FarmRoute.spot(.7,.8)
+        assert(F.FarmShare.load('FFM1\\nP|2405|1|237359|'..a..'\\nP|2405|2|237359|'..b))
+        assert(#T.places(map,ore)==base+2 and T.tally(map,ore)==base+1)
+        local w,h=T.size(map)
+        T.own(map)[1]={id=237359,x=.1*w,y=.2*h,found=1,empty=0} T.version=T.version+1
+        assert(#T.places(map,ore)==base+2 and T.tally(map,ore)==base+2)
+        for _,p in ipairs(T.places(map,ore)) do
+            local dated,reported=false,false
+            for _,line in ipairs(F.FarmView.dot(map,p).lines) do
+                assert(not line[1]:find('Classic') and not line[1]:find('WoW Forever'))
+                if line[1]=='List date' then dated=line[2]==F.Static.places.date end
+                if line[1]:find('Reported in Retail',1,true) then reported=true end
+            end
+            assert(dated==reported and reported==(not p.own and not p.n))
+        end
+        ''')
+
+    def test_midnight_reports_make_loops_without_yield_or_spawn_counts(self):
+        retail('''
+        local T,R=F.FarmTrip,F.FarmRoute
+        local n,loops=0,0
+        for map,zone in pairs(F.Static.places.zones) do
+            local known=P.grows(map)
+            local last={}
+            assert(not zone.up and #T.listed(map)>0,map)
+            for _,p in ipairs(T.listed(map)) do
+                assert(p.x>0 and p.x<zone.wide and p.y>0 and p.y<zone.high)
+                assert(not last[p.group] or last[p.group]>=p.y,'south first')
+                last[p.group]=p.y
+                n=n+1
+                for _,i in ipairs(p.items) do
+                    assert(i.seen and known[i.id] and P.group(i.id)==p.group and not i.need)
+                end
+            end
+            for _,what in ipairs({'ore','herb','both'}) do
+                local way,wait=T.way(map,what)
+                if wait then
+                    T.work(math.huge)
+                    way,wait=T.way(map,what)
+                end
+                assert(not wait)
+                if way then assert(#way>=R.LEAST) loops=loops+1 end
+            end
+        end
+        assert(n>300 and loops>=10,n..' places and '..loops..' loops')
+        ''')
+
+    def test_a_retail_find_replaces_a_bundled_pin_and_hides_its_source(self):
+        retail('''
+        local T=F.FarmTrip
+        local map=2437 local p=assert(T.listed(map)[1])
+        local n=#T.all(map)
+        T.own(map)[1]={id=p.items[1].id,x=p.x+1,y=p.y,found=1,empty=0}
+        T.version=T.version+1
+        local all=T.all(map)
+        assert(#all==n and all[1].instead and all[1].own==1)
+        for _,line in ipairs(F.FarmView.dot(map,all[1]).lines) do
+            assert(not line[1]:find('Reported in Retail',1,true) and line[1]~='List date')
+        end
+        ''')
+
+    def test_outdoor_subzones_do_not_move_reports_into_parent_coordinates(self):
+        retail('''
+        local T=F.FarmTrip
+        for map,n in pairs({[2405]=61,[2437]=200,[2444]=19,[2536]=19}) do
+            assert(#T.listed(map)==n)
+            for _,what in ipairs({'ore','herb','both'}) do
+                local way,waiting=T.way(map,what)
+                if waiting then T.work(math.huge) way=T.way(map,what) end
+                assert(way and #way>=3 and next(P.first(map,what)))
+            end
+        end
+        for _,id in ipairs({2132,2393,2502,2505,1429}) do assert(not P.zone(id)) end
+        ''')
+
+    def test_three_qualities_are_one_place_even_after_learning_another_grade_first(self):
+        retail(r'''
+        local db=F.Static.places
+        assert(db.objects[381209]==191460 and db.objects[381102]==190395)
+        P.saved().kinds[191460]=191461
+        for first,third in pairs(db.third) do
+            assert(db.second[first] and P.group(first))
+            for _,q in ipairs({first,db.second[first],third}) do
+                assert(P.plain(q)==first and P.group(q)==P.group(first))
+            end
+        end
+        local spot=F.FarmRoute.spot(.1,.2)
+        assert(F.FarmShare.load('FFM1\nP|2022|2|191462|'..spot..'\n'))
+        assert(F.FarmShare.places(2022)[1].id==191460)
+        assert(P.grows(2022)[191460] and not next(P.first(2022,'herb')))
+        ''')
+
+    def test_no_first_yield_for_two_stops_or_an_unlocated_material(self):
+        retail('''
+        local T=F.FarmTrip
+        assert(not next(P.first(2413,'ore')) and not next(P.first(2215,'herb')))
+        assert(not next(P.first(2022,'herb')) and #T.listed(2022)==0)
+        local places=T.own(2022)
+        for i,x in ipairs({100,180,140,110,400}) do places[i]={id=191460,x=x,y=100,found=1} end
+        T.version=T.version+1
+        assert(not next(P.first(2022,'herb')) and not T.way(2022,'herb'))
+        places[6]={id=191464,x=700,y=100,found=1} T.version=T.version+1
+        local rate=P.first(2022,'herb')
+        assert(rate[191460]==60 and rate[191464]==60 and not rate[191467])
+        assert(#T.way(2022,'herb')==3)
+        ''')
+
+    def test_only_the_selected_profession_appears_in_an_unlocated_zone(self):
+        retail('''
+        local V=F.FarmView
+        learn('Herbalism',182,1) learn('Mining',186,1)
+        addItem(191460,'Hochenblume',2,'commodity') addItem(190395,'Serevite Ore',5,'commodity')
+        world.maps[2022]={name='The Waking Shores',kind=3,parent=1978,wide=4000,high=2000,c=1,n=2000,w=3000}
+        V.kind='herb' V.showMap(2022)
+        local found=false
+        for _,line in ipairs(V.page('map').side) do
+            assert(line[2]~='Serevite Ore')
+            found=found or line[2]=='Hochenblume'
+        end
+        assert(found)
+        ''')
+
+    def test_grade_three_counts_at_its_own_price_in_a_mixed_haul(self):
+        retail('''
+        learn('Herbalism',182,1)
+        for i=0,2 do price(191460+i,1000*(i+1),500) end
+        local r=P.rateOf(1429,'herb',true)
+        r.secs=3600 r.got={[191460]=30,[191461]=10,[191462]=5,[191464]=100}
+        local tip=F.FarmView.vein(191462)
+        assert(tip[2][2]=='45 an hour')
+        local text=tip[3][2]
+        price(191462,10000000,500)
+        assert(F.FarmView.vein(191460)[3][2]~=text)
+        ''')
+
+    def test_planted_herbs_count_as_loot_without_a_place_or_share(self):
+        retail('''
+        local T=F.FarmTrip
+        local calls=0 F.FarmShare.onPlace=function() calls=calls+1 end
+        for object,id in pairs(F.Static.places.planted) do
+            assert(P.group(id)=='herb' and not F.Static.places.objects[object])
+        end
+        P.saved().objects[612101]=236776
+        addItem(236776,'Argentleaf',2,'commodity') addItem(191462,'Hochenblume',2,'commodity')
+        local runHere=P.start({map=1429,what='herb'})
+        loot('GameObject',612101,{{236776,2}}) run(5)
+        loot('GameObject',384291,{{191462,1}}) run(5)
+        local n=0 for _,e in ipairs(P.loot(1)) do if e.how=='h' then n=n+e.qty end end
+        assert(not next(runHere.got) and runHere.extra['c:191462']==1)
+        assert(n==3 and calls==0 and #T.own(1429)==0 and not P.saved().objects[384291])
+        loot('GameObject',381209,{{191462,1}}) run(5)
+        assert(calls==1 and T.own(1429)[1].id==191460 and runHere.got[191462]==1)
+        ''')
+
+    def test_gatherlite_keeps_materials_beyond_the_first_ninety(self):
+        from test_farm_addons import READ
+        retail(READ + '''
+        GatherLite={GetNodesForMap=function(_,kind,map)
+            if kind=='herbalism' and map==2022 then
+                return {{posX=.3,posY=.5,object=381209},{posX=.5,posY=.9,object=384291}}
+            end
+            return {}
+        end}
+        read()
+        local list=theirs(2022)
+        assert(#list==1 and list[1].items[1].id==191460 and list[1].from=='GatherLite')
+        ''')
+
     def test_every_line_can_be_read(self):
         retail('''
         local people,pairs_=0,0
@@ -125,6 +301,22 @@ m(SOME_PLACE, {
     def second(**of):
         row = dict(name='x', faction='3', goods={'10': True}, at=[[37, 500, 500]])
         return {**row, **of}
+
+    def test_reports_require_the_exact_wild_variant_in_the_zone_and_merge_in_yards(self):
+        class Zones:
+            box = {1: (), 2: ()}
+
+            @staticmethod
+            def size(zone):
+                return 2000, 1000
+
+        names = {(1, 'herb', 'Bloom'): 7, (1, 'herb', 'Transplanted Bloom'): 7, (1, 'herb', 'Wild Bloom'): 7}
+        records = [(1, 'herb', .1, .2, 'Bloom'), (1, 'herb', .1, .23, 'Wild Bloom'),
+                   (1, 'herb', .13, .2, 'Bloom'), (1, 'herb', .5, .5, 'Transplanted Bloom'),
+                   (1, 'herb', .3, .7, 'Lasher'), (2, 'herb', .4, .4, 'Bloom'), (1, 'ore', .7, .3, 'Bloom')]
+        with patch.object(make_gather, 'read', return_value=records):
+            result = make_gather.retail(None, Zones, names, 40)
+        self.assertEqual(result, {(1, 'herb'): [(.1, .2, 7), (.13, .2, 7)]})
 
     def test_the_list_is_read_for_the_game_of_today(self):
         found, said = self.people({'1': self.second(faction='1')})

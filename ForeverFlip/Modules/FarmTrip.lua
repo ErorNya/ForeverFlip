@@ -53,7 +53,7 @@ function T.own(map)
             list[#list + 1] = {
                 x = x * wide,
                 y = y * high,
-                id = tonumber(id),
+                id = Farm.plain(tonumber(id)),
                 found = tonumber(found),
                 empty = tonumber(empty),
             }
@@ -62,6 +62,21 @@ function T.own(map)
     end
     own[map] = list
     return list
+end
+
+-- New finds have not reached SavedVariables until the next save.
+function T.addMaps(maps)
+    for map in pairs(changed) do
+        maps[map] = true
+    end
+    for map, list in pairs(F.FarmShare.data and F.FarmShare.data.places or {}) do
+        for _, entry in ipairs(list) do
+            if entry.n >= 2 and T.size(map) then
+                maps[map] = true
+                break
+            end
+        end
+    end
 end
 
 local function touch(map)
@@ -88,6 +103,21 @@ function T.reset()
     T.version = T.version + 1
 end
 
+-- Elapsed times between the player's own finds in one session, never saved or shared.
+-- An interval includes time spent away and does not predict the next spawn.
+local function repeatFind(p)
+    local now = F.Engine.clock()
+    local gap = p.last and now - p.last
+    p.last = now
+    if gap and gap >= 60 and gap <= 3600 then
+        p.gaps = p.gaps or {}
+        table.insert(p.gaps, gap)
+        if #p.gaps > 7 then
+            table.remove(p.gaps, 1)
+        end
+    end
+end
+
 local function count(map, x, y, id, field, near)
     local list, spot = T.own(map), { x = x, y = y }
     local best, d = nil, near
@@ -104,6 +134,9 @@ local function count(map, x, y, id, field, near)
         list[#list + 1] = best
     end
     best[field] = best[field] + 1
+    if field == "found" then
+        repeatFind(best)
+    end
     touch(map)
     return best
 end
@@ -126,8 +159,8 @@ end
 
 -- The places of a zone
 -- { x, y, items, group, own (times found), instead (true when the find stands for a listed place), n (reports of
--- others), from (the addon that knows it) }; the last four are nil for the bundled list. An item has `need` where it takes more skill than the material does elsewhere, as
--- in a rich vein.
+-- others), from (the addon that knows it) }. Each bundled item says whether players saw it nearby. A rich vein
+-- also gives the higher skill it needs.
 local parsed = setmetatable({}, { __mode = "k" })
 local function kindsOf(list)
     local out = parsed[list]
@@ -135,8 +168,14 @@ local function kindsOf(list)
         out = {} -- by the digit of a place, which counts from nought
         for i, text in ipairs(list) do
             local items = {}
-            for id, tenths, need in text:gmatch("(%d+):(%d+):?(%d*)") do
-                items[#items + 1] = { id = tonumber(id), share = tonumber(tenths), need = tonumber(need) }
+            for id, tenths, need, mark in text:gmatch("(%d+):(%d+):?(%d*)([+?]?)") do
+                items[#items + 1] = {
+                    id = tonumber(id),
+                    share = tonumber(tenths),
+                    need = tonumber(need),
+                    seen = mark == "+",
+                    nearby = mark == "?" or nil,
+                }
             end
             out[i - 1] = items
         end
@@ -194,8 +233,8 @@ T.listed = listed
 -- The listed places the player has been at: the list has them to a tenth of a percent of the map, as whoever found
 -- them stood, and his own find says better where the vein is. One find stands for the nearest listed place.
 T.MOVED = 30 -- yards
-local function has(p, id)
-    for _, item in ipairs(p.items) do
+local function has(items, id)
+    for _, item in ipairs(items) do
         if item.id == id then
             return true
         end
@@ -203,79 +242,105 @@ local function has(p, id)
     return false
 end
 
-local function known(map)
-    local out, cells = {}, {}
-    local function cell(x, y)
-        return floor(x / T.MOVED) * 4096 + floor(y / T.MOVED)
+-- make_places.py writes the south edge first. Search just the strip that can reach the find, so counting
+-- a continent does not unpack every zone the player has visited. The index is the one in listed(map).
+local function match(zone, p, taken)
+    local group = Farm.group(p.id)
+    local text = zone and group and zone[group]
+    if not text or (group ~= "ore" and group ~= "herb") then
+        return nil
     end
-    for _, mine in ipairs(T.own(map)) do
-        if mine.id > 0 and mine.found > 0 then
-            if not next(cells) then
-                for _, p in ipairs(listed(map)) do
-                    local key = cell(p.x, p.y)
-                    cells[key] = cells[key] or {}
-                    table.insert(cells[key], p)
-                end
+    local low, high = 0, #text / 5
+    while low < high do
+        local mid = floor((low + high) / 2)
+        if R.read2(text, mid * 5 + 3) / R.FULL * zone.high > p.y + T.MOVED then
+            low = mid + 1
+        else
+            high = mid
+        end
+    end
+    local offset = group == "ore" and 0 or #(zone.ore or "") / 5
+    local kinds = kindsOf(zone[group .. "Kinds"])
+    local best, far = nil, T.MOVED * T.MOVED
+    for i = low + 1, #text / 5 do
+        local at = i * 5
+        local dy = R.read2(text, at - 2) / R.FULL * zone.high - p.y
+        if dy < -T.MOVED then
+            break
+        end
+        local dx = R.read2(text, at - 4) / R.FULL * zone.wide - p.x
+        local d = dx * dx + dy * dy
+        if d <= far and not (taken and taken[offset + i]) and has(kinds[R.read1(text, at)], p.id) then
+            best, far = offset + i, d
+        end
+    end
+    return best
+end
+
+-- Keep replacements separate from additions. Only the latter increase the number of places on the map or loop.
+local recent = {}
+local function changes(map)
+    if recent.map == map and recent.version == T.version then
+        return recent
+    end
+    local zone = Farm.zone(map)
+    local moved, extra, near = {}, {}, R.near(R.DOT)
+    for _, p in ipairs(T.own(map)) do
+        if p.id > 0 and p.found > 0 then
+            local at = match(zone, p, moved)
+            if at then
+                moved[at] = p
+            else
+                extra[#extra + 1] = p
             end
-            local best, far, key = nil, T.MOVED, cell(mine.x, mine.y)
-            for dx = -4096, 4096, 4096 do
-                for dy = -1, 1 do
-                    for _, p in ipairs(cells[key + dx + dy] or {}) do
-                        if not out[p] and apart(p, mine) <= far and has(p, mine.id) then
-                            best, far = p, apart(p, mine)
-                        end
-                    end
-                end
-            end
-            if best then
-                out[best] = mine
+            near.put(p.x, p.y, p.id)
+        end
+    end
+    for _, p in ipairs(F.FarmShare and F.FarmShare.places(map) or {}) do
+        -- Sync can send back a find of ours, or a place added to the list since the report.
+        if p.n >= 1 and not near.has(p.x, p.y, p.id) and not match(zone, p) then
+            extra[#extra + 1] = p
+            if p.n > 1 then
+                near.put(p.x, p.y, p.id)
             end
         end
     end
-    return out
+    recent = { map = map, version = T.version, moved = moved, extra = extra, near = near }
+    return recent
 end
 
 -- Every place known of a zone, from all who know some. Kept until one of them learns a place, because a map asks at
 -- each redraw and the player's finds have to be told from the reports of others.
 local whole = {}
 function T.all(map)
-    local theirs, others = F.FarmAddons.places(map), F.FarmShare and F.FarmShare.places(map) or {}
-    local version = T.version .. "/" .. (F.FarmShare and F.FarmShare.version or 0)
+    local theirs = F.FarmAddons.places(map)
+    local version = T.version
     if whole.map == map and whole.version == version and whole.theirs == theirs then
         return whole.places
     end
-    local out, mine = {}, R.near(R.DOT)
-    local moved, instead = known(map), {}
-    for _, p in ipairs(listed(map)) do
-        if moved[p] then
-            instead[moved[p]] = true
+    local out, delta = {}, changes(map)
+    for i, p in ipairs(listed(map)) do
+        local mine = delta.moved[i]
+        -- A find moves the dot. It does not lower the skill of a rich vein or rule out silver here.
+        if mine then
+            out[i] = { x = mine.x, y = mine.y, group = p.group, items = p.items, own = mine.found, instead = true }
         else
-            out[#out + 1] = p
+            out[i] = p
         end
     end
-    for _, p in ipairs(T.own(map)) do
-        if p.id > 0 and p.found > 0 then
-            mine.put(p.x, p.y, p.id)
-            out[#out + 1] = {
-                x = p.x,
-                y = p.y,
-                group = Farm.group(p.id),
-                items = { { id = p.id, share = 10 } },
-                own = p.found,
-                instead = instead[p],
-            }
-        end
-    end
-    for _, p in ipairs(others) do
-        -- The player's own find comes back as somebody's report.
-        if not mine.has(p.x, p.y, p.id) then
-            out[#out + 1] =
-                { x = p.x, y = p.y, group = Farm.group(p.id), items = { { id = p.id, share = 10 } }, n = p.n }
-        end
+    for _, p in ipairs(delta.extra) do
+        out[#out + 1] = {
+            x = p.x,
+            y = p.y,
+            group = Farm.group(p.id),
+            items = { { id = p.id, share = 10 } },
+            own = p.found,
+            n = p.n,
+        }
     end
     for _, p in ipairs(theirs) do
         -- Another addon writes down what the player gathers as well.
-        if not mine.has(p.x, p.y, p.items[1].id) then
+        if not delta.near.has(p.x, p.y, p.items[1].id) then
             out[#out + 1] = p
         end
     end
@@ -297,15 +362,25 @@ function T.places(map, want)
     return out, #all - #out
 end
 
--- How often the player found something within `near` yards of a spot.
-function T.finds(map, x, y, near)
-    local n, spot = 0, { x = x, y = y }
+-- A plant by a vein counts at the stop, but not as a find of ore in its tooltip.
+function T.finds(map, x, y, near, items)
+    local n, spot, which, gaps = 0, { x = x, y = y }, items and {}, {}
     for _, p in ipairs(T.own(map)) do
-        if p.found > 0 and apart(p, spot) <= near then
+        if p.found > 0 and apart(p, spot) <= near and (not items or has(items, p.id)) then
             n = n + p.found
+            for _, gap in ipairs(p.gaps or {}) do
+                gaps[#gaps + 1] = gap
+            end
+            if which then
+                which[p.id] = true
+            end
         end
     end
-    return n
+    if #gaps >= 3 then
+        table.sort(gaps)
+        return n, which, (gaps[ceil(#gaps / 2)] + gaps[floor(#gaps / 2) + 1]) / 2
+    end
+    return n, which
 end
 
 -- The loop
@@ -349,19 +424,9 @@ end
 
 local function found(map, what)
     local out = {}
-    local function offer(p, id)
-        if Farm.takes(what, id) then
+    for _, p in ipairs(changes(map).extra) do
+        if p.n ~= 1 and Farm.takes(what, p.id) then
             out[#out + 1] = p
-        end
-    end
-    for _, p in ipairs(T.own(map)) do
-        if p.id > 0 and p.found > 0 then
-            offer(p, p.id)
-        end
-    end
-    for _, p in ipairs(F.FarmShare and F.FarmShare.places(map) or {}) do
-        if p.n > 1 then
-            offer(p, p.id)
         end
     end
     return out
@@ -374,11 +439,74 @@ local function tooHard(map, what)
             return true
         end
     end
+    for id in pairs(F.FarmAddons.rich(map)) do
+        if Farm.takes(what, id) and not F.FarmPlan.can(id, F.FarmAddons.hard[id]) then
+            return true
+        end
+    end
+    return false
+end
+
+-- A bundled loop does not know the additional stops. Rebuild only the affected loops, in slices.
+local function morePlaces(map, what)
+    if not F.AH.isRetail() then
+        for id in pairs(F.FarmAddons.tally(map)) do
+            if Farm.takes(what, id) then
+                return true
+            end
+        end
+    end
     return false
 end
 
 local function wayKey(map, what)
-    return map .. " " .. tostring(what) .. (tooHard(map, what) and " easy" or "")
+    local key = map .. " " .. tostring(what)
+    local easy, skip = tooHard(map, what), false
+    -- A mixed loop on the map can include several ranks, even when the planner only offers single materials.
+    if
+        (what == "herb" or what == "ore" or what == "both")
+        and not F.AH.isRetail()
+        and F.db.settings.farmCan ~= false
+    then
+        local blocked = {}
+        local ids = Farm.grows(map)
+        for id in pairs(F.FarmAddons.tally(map)) do
+            ids[id] = true
+        end
+        for id in pairs(ids) do
+            if Farm.takes(what, id) and not F.FarmPlan.can(id) then
+                blocked[#blocked + 1] = id
+            end
+        end
+        if blocked[1] then
+            table.sort(blocked)
+            key, skip = key .. " skip " .. table.concat(blocked, ","), true
+        end
+    end
+    return key .. (easy and " easy" or ""), easy or skip
+end
+
+function T.routeMaterials(map, what, can)
+    local result, stops, near = {}, 0, R.near(R.JOIN)
+    local allowed = {}
+    for _, p in ipairs(T.all(map)) do
+        if p.n ~= 1 then
+            for _, item in ipairs(p.items) do
+                local id = item.id
+                if allowed[id] == nil then
+                    allowed[id] = Farm.takes(what, id) and not Farm.RARE[id] and (not can or can(id)) or false
+                end
+                if allowed[id] then
+                    result[id] = true
+                    if stops < R.LEAST and not near.has(p.x, p.y, 1) then
+                        near.put(p.x, p.y, 1)
+                        stops = stops + 1
+                    end
+                end
+            end
+        end
+    end
+    return stops >= R.LEAST and result or {}
 end
 
 local function finished(key, way)
@@ -389,25 +517,31 @@ end
 -- The whole loop of a zone for a material, "ore", "herb" or "both"; nil while there is none. `wait` is true
 -- while one is being worked out from the player's own finds.
 function T.way(map, what)
-    local key = wayKey(map, what)
+    if Farm.personal(what) then
+        return nil, false
+    end
+    local key, filter = wayKey(map, what)
     local kept = ways[key]
     if kept and kept.version == T.version then
         return kept.way, job ~= nil and job.key == key
     end
     local zone = Farm.zone(map)
     local text = zone and zone.loops and zone.loops[what]
-    local places, easy = found(map, what), key:find(" easy", 1, true)
-    if text and not easy then
+    if job and job.key == key and job.version == T.version then
+        return nil, true
+    end
+    if text and not filter and not morePlaces(map, what) then
         local way = R.unpackLoop(text, zone.wide, zone.high)
-        R.addAll(way, places)
+        R.addAll(way, found(map, what))
         return finished(key, trim(map, way)), false
     end
     -- A rare ore or a material with a few places has no loop of its own, but the list names where it can be, and so
     -- may other addons.
-    for _, source in ipairs({ listed(map), not (text and easy) and F.FarmAddons.places(map) or nil }) do
-        for _, p in ipairs(source) do
+    local places = {}
+    for _, p in ipairs(T.all(map)) do
+        if p.n ~= 1 then
             for _, item in ipairs(p.items) do
-                if Farm.takes(what, item.id) and not (item.need and easy) then
+                if Farm.takes(what, item.id) and (not filter or F.FarmPlan.can(item.id, item.need)) then
                     places[#places + 1] = p
                     break
                 end
@@ -432,25 +566,26 @@ function T.way(map, what)
         R.rank(way)
         return finished(key, trim(map, way)), false
     end
-    if not job or job.key ~= key or job.version ~= T.version then
-        job = { key = key, map = map, what = what, version = T.version }
-        job.run = coroutine.create(function()
-            local function rest()
-                if debugprofilestop() >= (job and job.deadline or 0) then
-                    coroutine.yield()
-                end
+    job = { key = key, map = map, what = what, version = T.version }
+    job.run = coroutine.create(function()
+        local function rest()
+            if debugprofilestop and debugprofilestop() >= (job and job.deadline or math.huge) then
+                coroutine.yield()
             end
-            local way = R.loop(stops, rest)
-            R.rank(way, rest)
-            return way
-        end)
-        F.Engine.changed()
-    end
-    return kept and kept.way or nil, true
+        end
+        local way = R.loop(stops, rest)
+        R.rank(way, rest)
+        return way
+    end)
+    F.Engine.changed()
+    return nil, true
 end
 
 -- How many stops are known while they are too few for a loop; nil when there is one or it is being made.
 function T.known(map, what)
+    if Farm.personal(what) then
+        return nil
+    end
     local way, wait = T.way(map, what)
     return not way and not wait and ways[wayKey(map, what)].known or nil
 end
@@ -632,9 +767,14 @@ function T.toggle(map, x, y, group, near)
     return true
 end
 
--- How many places of a zone want(id, need) takes, without unpacking them.
+-- Count the bundled places without unpacking them. A report from one player is shown but stays off the loop.
 function T.tally(map, want)
-    local n, zone = 0, Farm.zone(map)
+    local n, zone, delta = 0, Farm.zone(map), changes(map)
+    for _, p in ipairs(delta.extra) do
+        if p.n ~= 1 and want(p.id) then
+            n = n + 1
+        end
+    end
     for _, group in ipairs({ "ore", "herb" }) do
         local text, takes = zone and zone[group], {}
         for k, items in pairs(text and kindsOf(zone[group .. "Kinds"]) or {}) do
@@ -646,8 +786,14 @@ function T.tally(map, want)
             n = n + (takes[R.read1(text, at)] and 1 or 0)
         end
     end
-    for _, p in ipairs(T.own(map)) do
-        n = n + (p.id > 0 and p.found > 0 and want(p.id) and 1 or 0)
+    if delta.extra[1] or next(delta.moved) then
+        for _, p in ipairs(F.FarmAddons.places(map)) do
+            local item = p.items[1]
+            if want(item.id, item.need) and not delta.near.has(p.x, p.y, item.id) then
+                n = n + 1
+            end
+        end
+        return n
     end
     for id, more in pairs(F.FarmAddons.tally(map)) do
         local few = F.FarmAddons.rich(map)[id] or 0
@@ -658,7 +804,7 @@ end
 
 -- The share of a material's places in a zone the player has the skill for, and the skill the others need.
 function T.open(map, id)
-    local need = hard(map)[id]
+    local need = hard(map)[id] or (F.FarmAddons.rich(map)[id] and F.FarmAddons.hard[id])
     if not need or F.FarmPlan.can(id, need) then
         return 1
     end
@@ -872,7 +1018,7 @@ end
 -- `map`, `x`, `y` (yards) are the spot, or nil for where the player stands in the zone of the run.
 function T.hit(map, x, y)
     local run = Farm.run()
-    if not run or not trail or T.detour() then
+    if not trail or not Farm.onSite(run) then
         return
     end
     map = map or run.map
@@ -1270,7 +1416,7 @@ function T.step(run, now)
         return
     end
     local at = look(goal)
-    if goal.kind ~= "node" or not at.dist then
+    if goal.kind ~= "node" or not at.dist or not Farm.onSite(run) then
         return
     end
     local reach = T.reach()
@@ -1313,10 +1459,23 @@ T.PACE = 40 -- seconds from stop to stop, before he has
 local odds = {}
 function T.odds(map, what)
     local r = Farm.rateOf(map, what)
-    if r and (r.stops or 0) >= T.ENOUGH and (r.found or 0) >= 3 then
-        return min(1, r.found / r.stops), max(1, r.secs) / r.stops
+    if r and (r.stops or 0) >= T.ENOUGH then
+        if (r.found or 0) == 0 then
+            return nil
+        end
+        return min(1, r.found / r.stops), max(1, r.secs / r.stops)
     end
-    local key = tostring(map) .. tostring(what)
+    local sample = F.FarmShare.sample(map, what)
+    if sample and sample.pace > 0 then
+        if sample.part == 0 then
+            return nil
+        end
+        return sample.part, sample.pace
+    end
+    if odds.version ~= T.version then
+        odds = { version = T.version }
+    end
+    local key = tostring(map) .. " " .. tostring(what)
     if not odds[key] then
         local zone, up = Farm.zone(map), 0
         for id, n in pairs(zone and zone.up or {}) do
@@ -1332,7 +1491,8 @@ function T.odds(map, what)
         return nil
     end
     -- A stop with three places beside each other has three chances.
-    local stops, places = trail and trail.stops or {}, 0
+    local run = Farm.run()
+    local stops, places = run and map == run.map and what == run.what and trail and trail.stops or {}, 0
     for _, s in ipairs(stops) do
         places = places + (s.n or 1)
     end
@@ -1362,7 +1522,7 @@ function T.crowded()
     if at and run.empty >= at then
         return true, at
     end
-    local others = F.FarmShare and F.FarmShare.others(run.map)
+    local others = F.FarmShare and F.FarmShare.others(run.map, run.what)
     return others ~= nil and others >= T.BUSY
 end
 
@@ -1421,14 +1581,14 @@ function T.forgetFlights()
     points, near = {}, {}
 end
 
--- Seconds between two flight points: the player's own last flight, or by the distance.
+-- A flight can take a different path back. Only the player's own time in this direction is exact.
 local function flown(a, b)
-    local known = Farm.saved().flights
-    local secs = known[a.id .. ":" .. b.id] or known[b.id .. ":" .. a.id]
-    if secs then
-        return secs, false
+    local known, key = Farm.saved().flights, a.id .. ":" .. b.id
+    if known[key] then
+        return known[key], false
     end
-    return apart(a, b) / T.FLIGHT, true
+    local times = F.Static.places and F.Static.places.flights
+    return times and times[key] or known[b.id .. ":" .. a.id] or apart(a, b) / T.FLIGHT, true
 end
 
 -- From one place to another, each { map, x, y (0-1) }: seconds, whether they are a guess, and "ship" when they

@@ -1088,7 +1088,8 @@ look a small window opens there with the same pages.
 The entry is marked **NEW**, because much of Farm has not been tested in the game yet and mistakes are possible. The tooltip of the entry says so too.
 
 The columns are those of Deals: units, what one costs, what it sells at, profit, Est./day, Sale chance and a status. Choose the time under the table:
-**20 min**, **1 hour** or **No limit**. The way there and five minutes for posting are taken off it.
+**20 min**, **1 hour** or **No limit**. For a timed run Farm takes off the way there and three minutes for posting.
+With **No limit** you compare an hour of farming. Both Gather and Where to go use that choice.
 
 Prices, Est./day and Sale chance come from your scans. After a full scan an open page shows the new ones within about five seconds, and goods that stopped paying leave the list.
 
@@ -1099,6 +1100,12 @@ Prices, Est./day and Sale chance come from your scans. After a full scan an open
 - **Gather.** Each material in its best zone, and mixed loops when they pay more. **~** marks a careful first figure. Your own runs replace it minute by minute, in
   full after an hour of farming that material in that zone. A material your skill cannot gather yet stands grey with the skill it needs.
   The hint says when a recipe of yours makes more of it than selling it does.
+  On WoW Forever the first estimate counts two herbs per plant for nine herbs with enough recent records. It counts one for the others and leaves Black Lotus out.
+  Your own finds can add it. A material with no known places adds nothing to the first estimate.
+  Retail needs three separate stops for a first estimate. It divides 120 units an hour equally among materials on the route.
+  This starting figure is a rule of thumb. A run or a recent shared measurement can give you a figure sooner. The tooltip totals up to three qualities and prices each separately. A zone known only through Sync can enter the plan when two players confirm a place there.
+  Your own finds can enter it before a reload.
+  The **~** beside travel time means Farm used other players' flight records or the distance. Your own flight time takes over in that direction.
 - **Vendors.** Goods of merchants that sell for more than they cost, with the merchant, the zone and what was last seen on the shelf. Only what you or two other players
   saw in stock is in the sum. With **Count my gold** on, only what you can pay for is counted. **Start run** [leads you to him](#a-run), and while you farm the button says
   **Add to run**.
@@ -1111,6 +1118,24 @@ Prices, Est./day and Sale chance come from your scans. After a full scan an open
 
 **Analytics → Loot** lists everything you looted in the last 30 days by itself, with or without a run: from veins, plants, enemies, chests, quests and fishing.
 What you bought, traded, crafted or took from the mail or the bank is left out.
+
+### What the estimate uses
+
+Farm times the whole trip. Your hourly rate uses only the time and loot in the destination zone, leaving out pauses, merchant visits and mail stops.
+Finish a run after at least a minute there. A loop with empty stops changes the estimate and stays in My runs. Waiting without a stop or a find teaches nothing.
+A route through several zones stays in My runs without changing the rate of any one zone. After eight weeks without a run for a goal in a zone, Farm starts estimating it again.
+
+Hover over the line under **Gather** to see how much of the first hour you measured and how often your stops paid off.
+With reports from at least three players in the same market, the starting figure is halfway between the usual starting estimate and the median of those players' hourly yields.
+Where no starting estimate exists, Farm uses the median alone. Each minute of your own runs replaces another sixtieth of this figure.
+Empty stops already cost time, so Farm does not take them off again. After 30 stops your own success rate takes over on the card.
+
+**Fishing and Skinning.** If you have the profession, open **Gather** in the zone and hover over the line under the list.
+On WoW Forever, the hint can name fish or hides players found here. On Retail, the fishing journal supplies examples in five Midnight zones and six zones of The War Within.
+Where the journal lists a preference, the hint suggests open water or pools. Four Midnight zones also name a lure for a beast. Each lure needs its own spot.
+Other zones appear after your first unbound catch or hide recorded in the last 30 days. Skinning needs the profession. Start a run to measure the hourly value at your prices. Farm records the zone only, so the card has no loop of fishing schools or beasts.
+The loot window identifies fishing. For hides, Farm uses the leather on a creature, so it cannot always tell a normal drop from skinning.
+These goals stay local even when you share other farm data.
 
 ### A run
 
@@ -1136,6 +1161,8 @@ and points at the next one: after 4 seconds with Find Minerals or Find Herbs on,
 
 - You need not ride up to a stop when the minimap shows nothing there. **Skip stop** counts it as empty and goes on, and **Farm run: skip the stop** under **Options → Keybindings** does the same with a key.
 - A vein you find after the card went on counts for that stop, and the empty one is taken back.
+- After three return visits, the map dot can show the median time between your finds. It uses up to seven intervals of one to 60 minutes during this session.
+  It includes time you spent elsewhere, so it cannot tell you when the next vein or plant will appear.
 - **Leave empty stops by itself** in **Settings → Farm** turns the countdown off.
 
 **Another layer.** When a whole loop was empty, or far more stops in a row than usual, the card names a better zone if there is one and, on WoW Forever, offers **Other layer**. A busy zone runs in several copies
@@ -1165,14 +1192,52 @@ There each zone shows how many places it has, and the list beside the map names 
 - **Map** on the other pages and on the card of a run opens this page on what you came from: a loop, a merchant, or the run with your next stop in white. **All places** goes back to
   everything.
 
+### Cloth in the new zones of WoW Forever
+
+The stops mark where players looted enemies. Look around the stop for the same kind of enemy. The map shows the estimated chance of cloth per kill and how many solo kills players recorded.
+Farm takes empty bodies into account. It starts with one enemy a minute and keeps the lower of the local estimate and its usual estimate for that cloth.
+
+| Cloth | Zone | Enemies to look for | Levels | Solo kills |
+| --- | --- | --- | --- | ---: |
+| Linen | Zephras Isle | Al'Aketh Brawlers, Stormchasers and Bandit Highwaymen | 8–11 | 157 |
+| Silk | Riverglades | Redridge Brutes, Scouts, Mystics and Trappers, Twilight Neophytes, Raiders and Shadowmancers | 35–40 | 329 |
+| Mageweave | Riverglades | Eastsea Musketeers and Buccaneers, Twilight Champions | 41–44 | 98 |
+| Runecloth | Mount Hyjal | Ashen Acolytes and Fleshflay Raveners | 56–58 | 86 |
+
 ### Places on the maps
 
-The places of ore and herbs on WoW Forever come with the addon. Those of the old zones are from a database of the old game, and every place where players of WoW Forever met a vein or a plant
-was compared with it: 3,694 were on it, 1,232 were missing and are added. Mount Hyjal, Zephras Isle, the Riverglades and Shen'dralas have the 592 places players met there, so more are to be found.
-A spot on the list is where some player stood when they gathered, to a tenth of a percent of the map, so it can be a dozen yards from the vein. Once you gather there yourself, the addon uses the place where
-you stood, if it is within 30 yards, for the dot and for the arrow.
-For Midnight on Retail nobody offers a list an addon may use, so the addon starts with what you find. Every vein and plant you gather is kept, and the loop comes by itself. Places found by two
-other players arrive through Sync, and [other addons](#other-addons) you have add theirs.
+On WoW Forever, point at a dot to see where each material came from and the date of the list. **Seen nearby in WoW Forever** means a player recorded that kind of vein or plant
+within about 40 yards. **Classic records only** means the place comes from the older game and the list has no such find nearby. A report of tin says nothing about silver at the same spot.
+Of 18,028 places, 7,756 have a recording for at least one material. Another 519 have a nearby sighting only.
+**Spotted nearby in WoW Forever** means someone came close to the same kind of vein or plant. Farm has no record of gathering it at that spot.
+The other 9,753 places come from Classic alone. Mount Hyjal, Zephras Isle, the Riverglades and Shen'dralas have 795 places, all from recordings.
+The recorder kept where the player stood to a tenth of a percent of the map, so a dot can be a dozen yards from the vein. Your own find within 30 yards moves the dot and the arrow there.
+It counts once even if Sync brings back the same place. On Mount Hyjal, Heavy Thorium needs **Mining 300**. Demonsage and Marefoil need **Herbalism 300**.
+Farm has eight places for Heavy Thorium and two for Demonsage there. Choose Herbs with Herbalism 300 to see two areas to search for Marefoil. The hint disappears once Farm knows a spot. Your own finds, shared finds and places from an installed Questie can fill the gaps.
+A loop needs three stops. A cluster of nearby places makes one stop.
+
+On **Retail**, the map starts with 436 places from VoidLayer. **Reported in Retail** means a player reported that material nearby.
+Farm also recognises materials on 102 maps without bundled pins. Open the map and choose Ore or Herbs to see which materials you could find there.
+Self-grown and transplanted herbs count in Loot. They add no wild spots and teach no gathering rate.
+The list date tells you when the data was prepared. A dot cannot tell you whether the material is there now.
+Farm builds a loop from the places it knows, including your own finds, reports from two other players through Sync and places from [other addons](#other-addons).
+
+| Zone | Ore places | Herb places |
+| --- | ---: | ---: |
+| Eversong Woods | 7 | 8 |
+| Voidstorm | 32 | 29 |
+| Harandar | 2 | 15 |
+| Zul'Aman | 108 | 92 |
+| The Coiled Isle | 67 | 30 |
+| Slayer's Rise | 10 | 9 |
+| Atal'Aman | 10 | 9 |
+| Eastern Plaguelands | 0 | 1 |
+| Ohn'ahran Plains | 0 | 2 |
+| The Azure Span | 0 | 1 |
+| Thaldraszus | 0 | 2 |
+| Hallowfall | 0 | 2 |
+
+In Harandar, start with herbs or a mixed loop. Ore alone needs at least one more stop.
 
 The world map on **M** shows every place of ore and herbs in the zone, and during a run its loop and the way to the next stop over them, with the other places fainter. Without a run it shows the route you are drawing.
 The button with the pickaxe in the upper right corner of the map hides all of it with a click and brings it back with another. A right click chooses ore, herbs, the run alone or nothing.
@@ -1184,21 +1249,25 @@ positions nothing is drawn.
 
 The game tells an addon what a merchant sells only while his window is open. So Farm comes with a list for each game, with the goods that can be bought for gold alone.
 
-- **WoW Forever: 907 merchants.** Most of it is what players of WoW Forever recorded in merchants' windows (forever-db and ForeverDB). The rest is named by AllTheThings for WoW Forever, or by two
+- **WoW Forever: 907 merchants.** Players' records back 11,193 of 11,870 offers. Farm checks the lists against forever-db, ForeverDB, Polestar and EG Link. The rest is named by AllTheThings for WoW Forever, or by two
   databases of the old game that were made apart (CMaNGOS and VMaNGOS), and then only for a merchant somebody has met in this game. Merchants stand where players met them.
 - **Retail: 428 merchants.** AllTheThings names them, and each is compared with the database of TrinityCore. A merchant whom the two put in different places is left out. So are merchants of zones that look
   different after later quests (Darnassus, the Undercity, the old Silvermoon), of garrisons and class halls, and those who sell only on some days. AllTheThings keeps recipes, clothes and other
   things worth collecting, so everyday goods are missing until you open a merchant's window.
 
 **Status** says how sure it is. **In stock** was seen by you, or by other players where he never runs out of it, and counts in the sum. **Maybe there** was seen too, but he has only a few at a time and one may have
-bought them. **Not seen** is named by a source, and nobody has recorded it. The last two are not in the sum.
+bought them. **Not seen** means Farm lacks a reliable record or the records disagree about a limit. The last two are not in the sum.
 
 Prices are those of the game's own item data, less the discount you have with merchants, as on Crafting. What you see at a merchant always stands before the list, with his price for you and what he has
-left. Where the sources name different numbers of a limited item, Farm counts the smaller one. A few merchants walk far from where they start. Farm says so when one of them is the best, and names another
+left. Where the sources name different numbers of a limited item, Farm counts the smaller one. For 21 limited offers on WoW Forever, players saw up to five at a time.
+That is an upper estimate for the shopping list. The time of the next delivery stays unknown. A few merchants walk far from where they start. Farm says so when one of them is the best, and names another
 who stands still if there is one.
 
 The list can still be wrong about one merchant. Open his window once, and an item he does not have is marked **not sold** there for 30 days. An item that has sold out leaves his window too, so what he
 has only a few of is marked **sold out** instead.
+Where the list has no delivery time, Farm says it is unknown. If you see the item sold out and then back in stock three times in one session,
+Farm shows the median wait for that item at that merchant. It keeps up to seven intervals, each between one minute and six hours.
+Only a complete window with the item visible counts. The item could have returned before you looked again. The figure clears on reload.
 
 ### Other addons
 
@@ -1214,11 +1283,19 @@ Only places the addon does not have yet are added, and the tooltip of such a dot
 
 ### Sharing runs and stock
 
-Off until you turn it on with **Share and see**, which first lists what is sent: the zone and the material of your run, when it started and ended, and what a merchant has left when you open his
-window. Your place, gold and bags are never sent. The game itself puts your character name on every addon message; Forever Flip does not show or keep it. In return you see how
+**Share and see** starts off. It tells other users the zone and goal while you gather there and what a merchant has left when you open his window.
+Riding to the zone, pausing and visiting a merchant leave you out of the count. Your place, gold and bags are never sent. The game itself puts your character name on every addon message; Forever Flip does not show or keep it. In return you see how
 many others farm in a zone and what merchants had. What one player reports is shown, and counts once a second one confirms it.
 
-Sync has a switch of its own, **Share farm data publicly**. It sends new places once a week and stock and busy hours while you play, through GitHub and under your GitHub name.
+The status for a gathering goal counts players who reported looking for the same goods. A mixed loop overlaps ore and herbs.
+When two or more players report an overlapping goal, Farm lowers the estimate by 8% per player, up to 60%, and marks it **~**.
+This is a rule of thumb. The channel cannot tell who is on your layer or how many people play without sharing.
+
+Sync has a separate switch, **Share farm data publicly**. It sends merchant stock and, after the week ends, new gathering places and time by zone and hour.
+**Also share weekly yields publicly** starts off even if you already share other Farm data. Turn Farm sharing off and back on to see the choice.
+It includes completed weeks still saved on your computer, with zone, goal, run count, seconds spent there, stops, successful stops and quantities of target items.
+It takes two runs and ten minutes for one goal in one zone in a week. Each upload is public on GitHub under your GitHub name.
+The three-player minimum applies to estimates in the download. You can receive them with both switches off.
 
 ## Settings
 

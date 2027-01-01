@@ -44,13 +44,16 @@ class RunTests(unittest.TestCase):
         share('''
         P.toMerchant({npc=1313,name='Maria Lumere',map=1453,x=0.5,y=0.5,items={785},qty={1},gain=1}) run(3+S.BEAT)
         assert(P.run().what=='shop' and #sent==0,#sent)
-        P.start({map=1429,what=2770}) run(3) assert(#sent==1 and sent[1][2]==1429,'the farming is')
+        P.start({map=1429,what=2770}) run(3) assert(#sent==0 and T.detour(),'the visit still comes first')
+        T.skip() run(3) assert(#sent==1 and sent[1][2]==1429,'the farming is')
         ''')
 
     def test_a_run_set_aside_is_over_for_the_others(self):
         share('''
         P.start({map=1429,what=2770}) P.run().stops=1 run(3) P.start({map=1436,what='herb'}) run(3)
-        assert(#sent==2 and sent[2][2]==1436 and sent[2][4]=='1','the new zone takes the place of the old one')
+        assert(#sent==2 and sent[2][2]==1429 and sent[2][4]=='0','the next zone is still a ride away')
+        world.map=1436 fire('ZONE_CHANGED_NEW_AREA') run(3)
+        assert(#sent==3 and sent[3][2]==1436 and sent[3][4]=='1')
         ''')
 
     def test_nothing_is_told_or_heard_without_consent(self):

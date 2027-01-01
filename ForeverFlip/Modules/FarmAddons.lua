@@ -182,7 +182,7 @@ function A.found()
 end
 
 -- Places
--- Every place the bundled list does not have within 30 yards, in six characters: the spot, the material, the addon.
+-- Every place the bundled list does not have within 30 yards, in seven characters: the spot, the material, the addon.
 A.hard = {} -- what the rich veins of an ore need
 local theirs, counts, hards, materials = {}, {}, {}, {} -- materials = { { id, need }, ... }
 local state, job, early = "new", nil, false
@@ -213,6 +213,11 @@ local function zones()
     local static = F.Static.places or {}
     for map in pairs(static.zones or {}) do
         out[#out + 1], seen[map] = map, true
+    end
+    for map in pairs(static.regions or {}) do
+        if not seen[map] then
+            out[#out + 1], seen[map] = map, true
+        end
     end
     for _, map in pairs(static.areas or {}) do
         if not seen[map] then
@@ -275,6 +280,10 @@ local function collect(rest)
             end
         end
     end
+    -- Small and rich veins can stand beside each other and require different skills.
+    local function kind(item)
+        return item.need and -item.id or item.id
+    end
     local texts, sums, more = {}, {}, {}
     for _, map in ipairs(maps) do
         local list = lists[map]
@@ -283,15 +292,15 @@ local function collect(rest)
             local near, out, sum, most = R.near(R.DOT), {}, {}, {}
             for _, p in ipairs(F.FarmTrip.listed(map)) do
                 for _, item in ipairs(p.items) do
-                    near.put(p.x, p.y, item.id)
+                    near.put(p.x, p.y, kind(item))
                 end
             end
             rest()
             for at = 1, #list, 4 do
                 local x, y, of = list[at] * wide, list[at + 1] * high, materials[list[at + 2] + 1]
-                if not near.has(x, y, of.id) then
-                    near.put(x, y, of.id)
-                    out[#out + 1] = R.spot(list[at], list[at + 1]) .. R.pack1(list[at + 2]) .. R.pack1(list[at + 3])
+                if not near.has(x, y, kind(of)) then
+                    near.put(x, y, kind(of))
+                    out[#out + 1] = R.spot(list[at], list[at + 1]) .. R.pack2(list[at + 2]) .. R.pack1(list[at + 3])
                     sum[of.id] = (sum[of.id] or 0) + 1
                     most[of.id] = of.need and (most[of.id] or 0) + 1 or most[of.id]
                 end
@@ -323,9 +332,9 @@ function A.places(map)
     end
     local wide, high = F.FarmTrip.size(map)
     local out = {}
-    for at = 1, wide and #text or 0, 6 do
+    for at = 1, wide and #text or 0, 7 do
         local x, y = R.unspot(text, at)
-        local of, reader = materials[R.read1(text, at + 4) + 1], READERS[R.read1(text, at + 5)]
+        local of, reader = materials[R.read2(text, at + 4) + 1], READERS[R.read1(text, at + 6)]
         out[#out + 1] = {
             x = x * wide,
             y = y * high,

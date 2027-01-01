@@ -71,14 +71,27 @@ V.ago = ago
 
 -- The first figure and the player's own minutes in it.
 local function careful(row)
-    if not row or row.kind ~= "gather" or row.dim or not row.qty then
+    if not row or row.kind ~= "gather" or row.dim or not row.qty and (row.own or 0) == 0 then
         return nil
     end
     local out = {}
-    if (row.own or 0) == 0 then
+    local sample = row.entry and row.entry.sample
+    if Farm.personal(row.what) then
+        out[1] = phrase("You measured %s of the first 60 minutes here.", row.own)
+    elseif sample then
+        out[1] = phrase("~ uses reports from %s players. You have %s of 60 minutes here.", sample.n, row.own)
+    elseif (row.own or 0) == 0 then
         out[1] = L("~ is a careful first figure. Your own runs replace it bit by bit, in full after an hour.")
     elseif row.own < 60 then
         out[1] = phrase("~ is still part first figure: %s of 60 minutes here are your own.", row.own)
+    end
+    local r = Farm.rateOf(row.map, row.what)
+    if r and (r.stops or 0) > 0 then
+        out[#out + 1] =
+            phrase("You found something at %s of %s stops.", floor((r.found or 0) + 0.5), floor(r.stops + 0.5))
+    end
+    if row.crowd and (row.crowd.cut or 0) > 0 then
+        out[#out + 1] = phrase("Others are after the same goods. The estimate is %s%% lower.", U.percent(row.crowd.cut))
     end
     -- Smelting often loses, so the answer is worth a line in both cases.
     if row.craft then
@@ -93,7 +106,7 @@ local function crowdSentence(crowd)
     if not crowd or not crowd.n then
         return L("Who else is there: no data.")
     elseif crowd.n == 0 then
-        return L("Nobody else farms there now.")
+        return L("No other players have reported farming this here.")
     elseif crowd.n == 1 then
         return L("1 other farms there now.")
     end
@@ -127,8 +140,16 @@ V.STOCK_NOTE = {
 
 local function stateNote(offer)
     local info = offer.info
-    if offer.state == "out" and info and info.wait then
-        local left = info.at + info.wait - F.Engine.clock()
+    if info and info.interval and (offer.state == "out" or info.back) then
+        return phrase(
+            "Sold out last time. In %s checks, you saw it back after a median of %s min.",
+            info.samples,
+            floor(info.interval / 60 + 0.5)
+        )
+    elseif info and info.estimated == false and (offer.state == "out" or info.back) then
+        return L("Sold out at the last visit. Restock time unknown.")
+    elseif offer.state == "out" and info and info.wait then
+        local left = (info.since or info.at) + info.wait - F.Engine.clock()
         return phrase("Sold out at the last visit. Likely back in %s min.", max(1, floor(left / 60 + 0.5)))
     elseif offer.state == "new" and info and info.back then
         return L("It was sold out at the last visit and is likely back by now.")
@@ -196,8 +217,16 @@ local function about(row, best)
         text = phrase("Your level is %s, the way there needs %s.", F.Compat.level() or "?", row.level)
     elseif row.dim then
         text = L("The way there takes all of your time.")
+    elseif Farm.personal(row.what) and not row.qty and (row.own or 0) == 0 then
+        text = L("Start a run here to measure your yield. Farm keeps the zone only.")
     elseif not row.qty then
-        text = text .. L("No figure before your first run there.")
+        text = text
+            .. (
+                (row.own or 0) > 0 and L("No yield recorded on your runs here.")
+                or L("No figure before your first run there.")
+            )
+    elseif Farm.personal(row.what) then
+        text = L("Your own runs set the estimate for this zone.")
     elseif P.time() == 0 then
         text = text .. endless()
     else
@@ -275,6 +304,8 @@ local function itemFacts(row, part)
     local own = { L("Others here"), row.crowd and row.crowd.t or L("no data"), row.crowd and row.crowd.cls or "none" }
     if row.kind == "vendor" then
         own = { L("Last seen"), seen(row.offer), row.status.cls }
+    elseif Farm.personal(row.what) then
+        own = { L("Minutes"), tostring(row.own or 0) }
     elseif row.kind ~= "gather" then
         own = { L("Have"), q and Farm.count(Farm.holding(q.id, q.key)) or V.NONE }
     end
@@ -367,6 +398,45 @@ function pages.all(page)
     return page
 end
 
+-- Keep the examples out of prices and hourly rates. The player supplies both on a run.
+local function localHint(row)
+    local examples = Farm.examples(row.map)
+    if not examples or row.dim then
+        return nil
+    end
+    local function names(ids)
+        local first = Farm.nameOf(ids[1])
+        return ids[2] and first .. ", " .. Farm.nameOf(ids[2]) or first
+    end
+    if row.what == "skin" then
+        local beast = examples.beast
+        if beast then
+            return phrase("For %s, look for %s near %s, %s.", Farm.nameOf(beast[1]), beast[2], beast[3], beast[4])
+        elseif examples.skin then
+            return phrase("Players skinned creatures here for %s.", names(examples.skin))
+        elseif examples.lure then
+            return phrase("To summon a beast in this zone, use %s at its bait spot.", names(examples.lure))
+        end
+    elseif row.what == "fish" then
+        local shore = examples.shore
+        if shore then
+            return phrase("Players caught %s near %s, %s.", Farm.nameOf(shore[1]), shore[2], shore[3])
+        elseif examples.water and examples.pools then
+            return phrase(
+                "Try open water for %s and pools for %s.",
+                Farm.nameOf(examples.water[1]),
+                Farm.nameOf(examples.pools[1])
+            )
+        elseif examples.pools then
+            return phrase("Try fishing in pools for %s.", names(examples.pools))
+        elseif examples.water then
+            return phrase("Try open water for %s.", names(examples.water))
+        elseif examples.fish then
+            return phrase("You can fish here for %s.", names(examples.fish))
+        end
+    end
+end
+
 function pages.gather(page)
     local rows = P.gatherRows()
     page.span = "time"
@@ -386,9 +456,32 @@ function pages.gather(page)
     end
     page.say, page.hint, page.main = about(on, on == best)
     page.buttons[1].arg, page.buttons[1].off = on, on.dim and true or nil
-    page.hint = page.hint
-        or F.AH.isRetail() and L("Ore and herbs are the mix of the zone, each kind by its share of the places.")
-        or L("Only the price and who else is there decide: these sell by the hundred a day.")
+    if Farm.personal(on.what) then
+        local hint = localHint(on)
+        if hint then
+            page.hint = page.hint and hint .. "\n" .. page.hint or hint
+        end
+        page.buttons = {}
+        return page
+    end
+    if
+        F.AH.isRetail()
+        and on.entry
+        and not on.dim
+        and (on.own or 0) == 0
+        and not next(on.entry.rate)
+        and (on.what == "ore" or on.what == "herb" or on.what == "both")
+    then
+        page.hint = L("A loop needs three separate stops. Gather here to record places and measure your yield.")
+    end
+    if F.AH.isRetail() then
+        if on.qty and not on.dim and (on.own or 0) < 60 and not page.hint and not (on.entry and on.entry.sample) then
+            page.hint =
+                L("Farm starts with an equal share for each material on the route. Your runs refine the estimate.")
+        end
+    else
+        page.hint = page.hint or L("Only the price and who else is there decide: these sell by the hundred a day.")
+    end
     return page
 end
 
@@ -544,7 +637,7 @@ local function liveRow(run, current)
     local name = not shop and placeOf(run.way, run.map)
         or first and first.name
         or L("Auction house") .. ", " .. Farm.placeName(run.map)
-    local crowd = not shop and P.crowd(run.map) or nil
+    local crowd = not shop and P.crowd(run.map, run.what) or nil
     return {
         id = "a:" .. run.at,
         pin = true,
@@ -782,7 +875,7 @@ function runRow(session)
         or { t = L("not posted"), cls = "some" }
     local minutes = max(1, floor(session.secs / 60 + 0.5))
     local profit = earned + rest
-    local crowd = P.crowd(session.place)
+    local crowd = P.crowd(session.place, session.what)
     return {
         id = "r:" .. session.at,
         kind = "run",
@@ -908,10 +1001,9 @@ local function whence(map, note)
         end
     end
     local usual
-    for _, r in pairs(map and Farm.saved().rates[map] or {}) do
-        if type(r) == "table" and (r.stops or 0) >= T.ENOUGH then
-            usual = usual or floor((r.found or 0) / r.stops * (last and last.stops or 0) + 0.5)
-        end
+    local r = last and Farm.rateOf(map, last.what)
+    if r and (r.stops or 0) >= T.ENOUGH then
+        usual = floor((r.found or 0) / r.stops * last.stops + 0.5)
     end
     local counted = who and who.map == map and who
     local crowd = map and P.crowd(map) or { cls = "none" }
@@ -922,7 +1014,7 @@ local function whence(map, note)
             {
                 L("Forever Flip players who share that they farm here"),
                 not Share.on() and L("sharing is off") or not others and L("no data") or others == 0 and L(
-                    "nobody now"
+                    "no reports now"
                 ) or phrase("%s now", others),
                 Share.on() and crowd.cls or "none",
             },
@@ -961,7 +1053,9 @@ function pages.zones(page)
         map,
         guess
             and not F.AH.isRetail()
-            and L("Minutes with ~ come from the distance. A flight you have taken counts with its real time.")
+            and L(
+                "A ~ marks an estimate from flight records or distance. Your own time takes over after you fly that way."
+            )
     )
     page.buttons = {
         { label = L("Count"), act = "who", arg = map, off = map == nil or nil },
@@ -972,6 +1066,10 @@ function pages.zones(page)
     end
     page.main = { label = L("Back"), act = "tab", arg = "all" }
     page.say = L("Names are never shown. The game hides layers, so this is the whole zone, not only your layer.")
+    if F.AH.isRetail() then
+        page.say = P.time() == 0 and endless()
+            or phrase("Profit for %s min includes travel and posting time.", P.time())
+    end
     if not rows[1] then
         empty(page, L("No zone pays yet. A full scan or the site's prices bring what the materials cost."), "scan")
     end
@@ -1072,7 +1170,10 @@ local function isZone(map)
 end
 
 local function knows(map)
-    return Farm.zone(map) ~= nil or T.own(map)[1] ~= nil or next(F.FarmAddons.tally(map)) ~= nil
+    return Farm.zone(map) ~= nil
+        or T.own(map)[1] ~= nil
+        or next(F.FarmAddons.tally(map)) ~= nil
+        or Share.places(map)[1] ~= nil
 end
 
 -- The map the page shows: at first the zone of the player, or its continent where nothing grows, as in a city.
@@ -1141,17 +1242,19 @@ function V.places(map)
     if zoneData.key == key then
         return zoneData
     end
-    local can, count, mine = able(), {}, {}
+    local can, count, mine, counted = able(), {}, {}, {}
     local data = { key = key, places = {}, closed = {}, hidden = 0, list = {} }
     for _, p in ipairs(T.places(map, kindWanted)) do
         local open, chosen = false, V.only == nil
         for _, item in ipairs(p.items) do
             if kindWanted(item.id) then
                 local yes = can(item.id, item.need)
-                open = open or yes
+                open = open or yes and (not V.only or V.only == item.id)
                 mine[item.id] = mine[item.id] or yes
                 chosen = chosen or item.id == V.only
-                if yes or not V.onlyMine() then
+                -- A small and a rich vein at the same spot are one place for thorium.
+                if (yes or not V.onlyMine()) and counted[item.id] ~= p then
+                    counted[item.id] = p
                     count[item.id] = (count[item.id] or 0) + 1
                 end
             end
@@ -1350,16 +1453,36 @@ local function drawLoop(page, what, minutes)
             map.at = i
         end
     end
-    if wait then
+    local zone = Farm.zone(map.map)
+    local cloth = zone and zone.cloth and zone.cloth[what]
+    map.known = not wait and not map.stops[1] and T.known(map.map, what) or 0
+    if Farm.personal(what) then
+        page.say = L("Farm measures your yield in this zone without marking individual stops.")
+    elseif wait then
         page.say = L("Working out the way from the places found so far…")
+    elseif map.known > 0 then
+        page.say = phrase("You have %s of the %s stops needed for a loop here.", map.known, R.LEAST)
     elseif not map.stops[1] and type(what) == "number" then
         page.say = phrase("No places of %s known here yet. Every one you find is kept.", P.whatName(what))
     elseif not map.stops[1] then
         page.say = L("No places known here yet. Every vein and plant you find is kept, and the loop comes by itself.")
     else
         page.say = phrase("%s stops, %s min a lap at your speed.", #map.stops, max(1, floor(secs / 60 + 0.5)))
-        page.hint =
-            L("A vein comes back somewhere else in the zone, so the loop passes as many places as your time allows.")
+        if cloth and cloth.kills then
+            page.hint = phrase(
+                "Players killed %s enemies of levels %s–%s solo. The estimated chance of cloth is %s%%.",
+                cloth.kills,
+                cloth.low,
+                cloth.top,
+                cloth.chance
+            )
+        elseif cloth then
+            page.hint = phrase("Look for enemies at levels %s–%s along the loop.", cloth.low, cloth.top)
+        else
+            page.hint = L(
+                "A vein comes back somewhere else in the zone, so the loop passes as many places as your time allows."
+            )
+        end
     end
 end
 
@@ -1403,7 +1526,9 @@ function sent.loop(page)
         add("", L("where it can appear"))
         add("b", phrase("On the loop: %s", #page.map.stops))
         add("", lapWords(page.map.lap))
-    else
+    elseif page.map.known > 0 then
+        add("", phrase("%s of %s stops", page.map.known, R.LEAST))
+    elseif not page.map.wait then
         add("", L("no places known yet"))
     end
     add("gap")
@@ -1670,8 +1795,15 @@ local function everyPlace(page, zone, data)
         end
         if not data.list[1] then
             side[#side + 1] = { "", L("no places known yet") }
+            local possible = {}
             for id in pairs(data.hidden == 0 and Farm.grows(map.map) or {}) do
-                side[#side + 1] = { "", Farm.nameOf(id) }
+                if kindWanted(id) and (not V.onlyMine() or P.can(id)) then
+                    possible[#possible + 1] = id
+                end
+            end
+            table.sort(possible)
+            for i = 1, min(#possible, 9) do
+                side[#side + 1] = { "", Farm.nameOf(possible[i]) }
             end
         end
         shopSide(side, shops)
@@ -1703,6 +1835,22 @@ local function everyPlace(page, zone, data)
     end
     page.main = { label = L("Start run"), act = "route", off = #route < 2 or nil }
     page.hint = L("Left click goes into a zone, right click goes back out, as on the game's own map.")
+    if
+        map.map == 2482
+        and not F.AH.isRetail()
+        and (V.kind == "herb" or V.kind == "both")
+        and (not V.only or V.only == 248823)
+        and not route[1]
+        and P.can(248823)
+        and T.tally(map.map, function(id)
+            return id == 248823
+        end) == 0
+    then
+        page.hint = phrase(
+            "Look for %s around X 40–50, Y 70–80 or X 20–30, Y 50–60. Exact spots are unknown.",
+            Farm.nameOf(248823)
+        )
+    end
     if route[2] then
         page.say = lap and phrase("Your route: %s stops, %s.", #route, lapWords(lap))
             or phrase("Your route: %s stops. It crosses the sea, so its time is not known.", #route)
@@ -1761,16 +1909,28 @@ end
 -- What a dot of a map says. It never promises a vein, because an addon cannot see one.
 -- spot = { x, y (yards), items = { { id } } }.
 function V.dot(map, spot, state)
-    local lines, herb = {}, false
+    local lines, herb, dated = {}, false, false
+    local finds, own, interval = T.finds(map, spot.x, spot.y, R.DOT, spot.items)
     for i, item in ipairs(spot.items or {}) do
         if i <= 5 then
             local q = Farm.quoteID(item.id)
             local group = Farm.group(item.id)
             local need = item.need or F.Static.places and F.Static.places.skill[Farm.plain(item.id)]
             herb = group == "herb"
-            local skill = need and phrase(herb and "Herbalism %s" or "Mining %s", need)
+            local skill = need and phrase(herb and "Herbalism %s" or "Mining %s", P.skillText(item.id, need))
+            local source = ""
+            if item.seen ~= nil and not own[item.id] then
+                dated = true
+                if F.AH.isRetail() then
+                    source = " • " .. L("Reported in Retail")
+                elseif item.nearby then
+                    source = " • " .. L("Spotted nearby in WoW Forever. No gather recorded.")
+                else
+                    source = " • " .. L(item.seen and "Seen nearby in WoW Forever" or "Classic records only")
+                end
+            end
             lines[#lines + 1] = {
-                Farm.nameOf(item.id) .. (skill and " • " .. skill or ""),
+                Farm.nameOf(item.id) .. (skill and " • " .. skill or "") .. source,
                 q.ask and U.tableMoney(q.ask) or "",
             }
         end
@@ -1781,11 +1941,16 @@ function V.dot(map, spot, state)
     if spot.from then
         lines[#lines + 1] = { L("Known from"), spot.from }
     end
+    if dated then
+        lines[#lines + 1] = { L("List date"), F.Static.places.date }
+    end
     if spot.n == 1 then
         lines[#lines + 1] = { L("1 report, not on the loop yet"), "" }
     else
-        local finds = T.finds(map, spot.x, spot.y, F.FarmRoute.DOT)
         lines[#lines + 1] = { L("Your finds here"), finds > 0 and tostring(finds) or L("none yet") }
+    end
+    if interval then
+        lines[#lines + 1] = { L("Median time between your finds"), phrase("%s min", floor(interval / 60 + 0.5)) }
     end
     if state == "next" then
         lines[#lines + 1] = { L("Next stop"), "" }
@@ -1803,21 +1968,29 @@ function V.vein(material)
     end
     local q = Farm.quoteID(material)
     local lines = { { Farm.nameOf(material), q.ask and U.tableMoney(q.ask) or L("no price yet") } }
-    local rate, own = Farm.rate(map, material, P.can)
-    if not rate[material] then
-        rate, own = Farm.rate(map, Farm.group(material), P.can)
+    local plain = Farm.plain(material)
+    local what = F.AH.isRetail() and Farm.group(plain) or plain
+    local rate, own = Farm.rate(map, what, P.can)
+    if not rate[plain] and not F.AH.isRetail() then
+        what = Farm.group(plain)
+        rate, own = Farm.rate(map, what, P.can)
     end
-    if rate[material] then
-        local sum = 0
-        for id, hour in pairs(rate) do
+    local factor = P.forecast({ map = map, what = what }, 1)
+    local amount, sum = 0, 0
+    for id, hour in pairs(rate) do
+        if Farm.plain(id) == plain then
             local each = Farm.quoteID(id)
-            sum = sum + hour * (each.net or each.vendor)
+            amount = amount + hour * factor
+            sum = sum + hour * factor * (each.net or each.vendor)
         end
+    end
+    if amount > 0 then
+        local mark = (own < 60 or factor < 1) and "~" or ""
         lines[2] = {
             L(own > 0 and "Your rate here" or "First figure"),
-            phrase("%s an hour", (own < 60 and "~" or "") .. floor(rate[material] + 0.5)),
+            phrase("%s an hour", mark .. Farm.count(amount)),
         }
-        lines[3] = { "", phrase("%s an hour", (own < 60 and "~" or "") .. money(sum)) }
+        lines[3] = { "", phrase("%s an hour", mark .. money(sum)) }
     end
     return lines
 end

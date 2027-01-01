@@ -46,6 +46,15 @@ class LootTests(unittest.TestCase):
         assert(day('s',2318)==1,'skinned')
         ''')
 
+    def test_cultivation_does_not_teach_a_wild_plant(self):
+        world('''
+        P.saved().objects[657382]=2447
+        loot('GameObject',657382,{{2447,2}})
+        assert(day('h',2447)==0 and day('c',2447)==2)
+        run(10) loot('GameObject',656160,{{2447,1}})
+        assert(day('h',2447)==1)
+        ''')
+
     def test_a_chest_with_ore_in_it_is_no_vein(self):
         world('''
         local function chest(number,items) run(20) loot('GameObject',number,items) return P.saved().objects[number] end

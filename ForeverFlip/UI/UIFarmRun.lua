@@ -85,7 +85,7 @@ local function groupOf(what)
     return type(what) == "number" and Farm.group(what) or what
 end
 
-local STANDS = { ore = 2770, herb = 2447, both = 2770, cloth = 2589 }
+local STANDS = { ore = 2770, herb = 2447, both = 2770, cloth = 2589, fish = 6291, skin = 2318 }
 local COINS = 133784
 local function iconOf(run)
     local buy = run.buy and run.buy[1]
@@ -99,7 +99,7 @@ local function iconOf(run)
     end
     for key in pairs(run.loot) do
         local id = tonumber(tostring(key):match("^%a+:(%d+)"))
-        if id and Farm.takes(run.what, id) then
+        if id and (run.got[id] or Farm.takes(run.what, id)) then
             return icon(id)
         end
     end
@@ -171,7 +171,7 @@ end
 
 function ASK.crowded(run)
     local rate = Farm.rateOf(run.map, run.what)
-    local others = F.FarmShare.others(run.map)
+    local others = F.FarmShare.others(run.map, run.what)
     local head
     local loop = T.trail and #T.trail.stops or 0
     if others and others >= T.BUSY then
@@ -223,7 +223,7 @@ function ASK.crowded(run)
         end,
         true,
     })
-    local text = P.crowd(other.map).cls == "quiet" and L("%s in %s pays %s an hour and it is quiet there.")
+    local text = P.crowd(other.map, other.what).cls == "quiet" and L("%s in %s pays %s an hour and it is quiet there.")
         or L("%s in %s pays %s an hour.")
     return head, string.format(text, other.name, place, hour), buttons
 end
@@ -710,7 +710,7 @@ local function fillMarks(w, run)
                 trail and math.max(0, #trail.stops - trail.at + 1) or 0
             )
         or w.known and string.format(
-            L("No places are known here yet. Gather what you come across: after %s places the loop draws itself."),
+            L("Keep gathering here. The loop appears once you have %s stops."),
             F.FarmRoute.LEAST
         )
         or nil
@@ -822,8 +822,11 @@ function R.refresh()
     w.known = not goal and T.known(run.map, run.what) or false
     -- On the way to merchants alone there are no stops to count and nobody to share veins with.
     local errand = run.what == "shop"
-    local crowd = errand and { cls = "none", t = Farm.placeName(goal and goal.map or run.map) } or P.crowd(run.map)
-    w.row:SetShown(not w.small and not errand)
+    local crowd = errand and { cls = "none", t = Farm.placeName(goal and goal.map or run.map) }
+        or P.crowd(run.map, run.what)
+    local personal = Farm.personal(run.what)
+    w.row:SetShown(not w.small and not errand and not personal)
+    w.bar.buttons[1]:SetEnabled(not personal or goal ~= nil)
     local worth, hour = Farm.worthNow()
     fill(w.edge, run.paused and INK.off or INK[CROWD[crowd.cls] or "soft"])
     dye(w.worth, worth > 0 and INK.good or INK.soft)
@@ -840,8 +843,10 @@ function R.refresh()
         )
     elseif errand or goal and goal.kind == "mail" then
         w.rate:SetText("")
+    elseif personal and not hour then
+        w.rate:SetText(L("Measuring…"))
     elseif w.known then
-        w.rate:SetText(string.format(L("%s of %s places"), w.known, F.FarmRoute.LEAST))
+        w.rate:SetText(string.format(L("%s of %s stops"), w.known, F.FarmRoute.LEAST))
     else
         w.rate:SetText(hour and string.format(L("%s an hour"), money(hour)) or L("first stops"))
     end

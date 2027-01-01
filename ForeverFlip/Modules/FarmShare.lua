@@ -31,7 +31,18 @@ end
 
 -- Who farms where
 -- How many others farm in a zone now; nil when nobody can know.
-function S.others(map)
+local function overlaps(a, b)
+    if not a or not b or a == b then
+        return true
+    elseif type(a) == "number" then
+        return Farm.takes(b, a)
+    elseif type(b) == "number" then
+        return Farm.takes(a, b)
+    end
+    return a == "both" and (b == "ore" or b == "herb") or b == "both" and (a == "ore" or a == "herb")
+end
+
+function S.others(map, what)
     if not S.on() then
         return nil
     end
@@ -43,7 +54,7 @@ function S.others(map)
     for sender, run in pairs(runs) do
         if now - run.at > S.GONE then
             runs[sender] = nil
-        elseif run.map == map then
+        elseif run.map == map and overlaps(run.what, what) then
             n = n + 1
         end
     end
@@ -147,6 +158,7 @@ end
 
 function S.reset()
     runs, heard, told, sent, queue = {}, nil, nil, {}, {}
+    S.lastMap, S.lastWhat = nil, nil
     S.data, S.beat, S.nextAt = nil, nil, math.huge
 end
 
@@ -167,13 +179,14 @@ function S.onMessage(kind, fields, sender)
     local now = F.Engine.uptime()
     if kind == "!G" then
         local map, what, on = dec(fields[2]), fields[3], fields[4]
-        if not map or not (WHAT[what] or Farm.group(dec(what))) then
+        what = WHAT[what] and what or dec(what)
+        if not map or (on ~= "0" and on ~= "1") or not (WHAT[what] or Farm.group(what)) then
             return
         end
         heard = now
         local old = runs[sender]
-        runs[sender] = on == "1" and { map = map, at = now } or nil
-        if (old and old.map) ~= (on == "1" and map or nil) then
+        runs[sender] = on == "1" and { map = map, what = what, at = now } or nil
+        if (old and old.map) ~= (on == "1" and map or nil) or old and old.what ~= what then
             S.version = S.version + 1
             F.Engine.emit("farmOthers")
             F.Engine.changed(true)
@@ -210,7 +223,7 @@ end
 function S.step(now)
     S.nextAt = math.huge
     local run = Farm.run()
-    if S.on() and run and not run.paused and run.map and run.what ~= "shop" then
+    if S.on() and Farm.onSite(run) and not Farm.personal(run.what) then
         if not S.beat or now - S.beat >= S.BEAT then
             S.beat = now
             say("run", "G", run.map, run.what, "1")
@@ -228,20 +241,23 @@ function S.step(now)
     end
 end
 
--- A run started, paused, went on or ended.
-function S.onRun()
-    if not S.on() then
+-- A run, a border crossing or an errand can change whether there is anything to report.
+function S.location(run)
+    local map = S.on() and Farm.onSite(run) and not Farm.personal(run.what) and run.map or nil
+    local what = map and run.what or nil
+    if map == S.lastMap and what == S.lastWhat then
         return
     end
-    local run = Farm.run()
-    if run and not run.paused and run.what ~= "shop" then
-        S.beat = nil
+    if map then
         S.nextAt = 0
-    elseif S.beat then
-        S.beat = nil
-        say("run", "G", run and run.map or S.lastMap or 0, "ore", "0")
+    elseif S.lastMap and S.on() then
+        say("run", "G", S.lastMap, "ore", "0")
     end
-    S.lastMap = run and run.map or S.lastMap
+    S.lastMap, S.lastWhat, S.beat = map, what, nil
+end
+
+function S.onRun()
+    S.location(Farm.run())
 end
 
 -- The player's own look at a shelf; `list` is what FarmStock.learn returns: { item, avail }.
@@ -272,7 +288,7 @@ S.LOG = 60 -- shelves
 local function out()
     local s = Farm.saved()
     s.out = type(s.out) == "table" and s.out or {}
-    for _, field in ipairs({ "stock", "weeks", "fresh" }) do
+    for _, field in ipairs({ "stock", "weeks", "fresh", "yields" }) do
         s.out[field] = type(s.out[field]) == "table" and s.out[field] or {}
     end
     return s.out
@@ -317,6 +333,42 @@ function S.spent(map, secs)
     weeks[n][key] = (weeks[n][key] or 0) + secs
 end
 
+-- Weekly totals are local unless the player separately enables them in Sync. No bycatch,
+-- money, routes, timestamps or individual runs. The week is the one the run ended in.
+function S.onFinish(run)
+    if not (WHAT[run.what] or type(run.what) == "number" and WHAT[Farm.group(run.what)]) then
+        return
+    end
+    local eligible = (run.stops or 0) > 0
+    for id in pairs(run.got) do
+        eligible = eligible or Farm.takes(run.what, id)
+    end
+    if not eligible then
+        return
+    end
+    local weeks, n = out().yields, floor(F.Engine.clock() / 604800)
+    for old in pairs(weeks) do
+        if type(old) ~= "number" or old < n - 1 or old > n then
+            weeks[old] = nil
+        end
+    end
+    local list = weeks[n] or {}
+    weeks[n] = list
+    local key = run.map .. ":" .. run.what
+    if not list[key] and count(list) >= 80 then
+        return
+    end
+    local t = list[key] or { runs = 0, secs = 0, stops = 0, found = 0, counts = {} }
+    list[key] = t
+    t.runs, t.secs = t.runs + 1, t.secs + floor(run.farmed)
+    t.stops, t.found = t.stops + (run.stops or 0), t.found + (run.found or 0)
+    for id, qty in pairs(run.got) do
+        if Farm.takes(run.what, id) then
+            t.counts[id] = (t.counts[id] or 0) + qty
+        end
+    end
+end
+
 -- A place no list has: none of the same material within 100 yards.
 function S.onPlace(map, x, y, item)
     local wide, high = F.FarmTrip.size(map)
@@ -347,6 +399,57 @@ function S.onPlace(map, x, y, item)
     end
 end
 
+-- Only the market file of this game, at most eight completed weeks old. Rates are
+-- tenths of a unit per hour. A dash means no drops, zero pace means too few stops.
+local function readSample(data, text)
+    local game, at, map, what, people, hits, pace, items =
+        text:match("^(%a+)|(%d+)|(%d+)|(%w+)|(%d+)|(%d+)|(%d+)|(.+)$")
+    if game ~= (F.AH.isRetail() and "wow" or "wowf") or #items > 400 then
+        return
+    end
+    at, map, what = tonumber(at), tonumber(map), tonumber(what) or what
+    people, hits, pace = tonumber(people), tonumber(hits), tonumber(pace)
+    local age = floor(F.Engine.clock() / 604800) - at
+    if
+        age < 1
+        or age > 8
+        or map < 1
+        or map > 999999
+        or people < 3
+        or people > 1000000
+        or hits > 1000
+        or pace > 604800
+        or not (WHAT[what] or WHAT[Farm.group(what)])
+    then
+        return
+    end
+    local rates, total = {}, 0
+    if items ~= "-" then
+        for pair in (items .. " "):gmatch("(.-) ") do
+            local id, qty = pair:match("^(%d+):(%d+)$")
+            id, qty = tonumber(id), tonumber(qty)
+            if not id or not Farm.group(id) or rates[id] or not Farm.takes(what, id) or qty <= 0 then
+                return
+            end
+            rates[id] = qty / 10
+            total = total + rates[id]
+        end
+    end
+    if total > 10000 then
+        return
+    end
+    data[map] = data[map] or {}
+    data[map][what] = { at = at, rate = rates, n = people, part = hits / 1000, pace = pace }
+end
+
+function S.sample(map, what)
+    local list = S.data and S.data.samples and S.data.samples[map]
+    local t = list and list[what]
+    if t and floor(F.Engine.clock() / 604800) - t.at <= 8 then
+        return t
+    end
+end
+
 -- From Sync
 -- FFM1, a line each: "S|house|merchant|hour|players|item.left:…", "P|zone|players|material|spots",
 -- "H|zone|24 numbers: minutes farmed there in each hour of the day".
@@ -354,7 +457,7 @@ function S.load(text)
     if type(text) ~= "string" or text:sub(1, 5) ~= "FFM1\n" then
         return false
     end
-    local data = { places = {}, hours = {} }
+    local data = { places = {}, hours = {}, samples = {} }
     for kind, rest in text:gmatch("\n(%u)|([^\n]*)") do
         if kind == "S" then
             local scope, npc, hour, n, items = rest:match("^([^|]+)|(%d+)|(%d+)|(%d+)|(.+)$")
@@ -374,6 +477,8 @@ function S.load(text)
                 data.places[map] = data.places[map] or {}
                 table.insert(data.places[map], { n = tonumber(n), id = tonumber(item), spots = spots })
             end
+        elseif kind == "R" then
+            readSample(data.samples, rest)
         elseif kind == "H" then
             local map, hours = rest:match("^(%d+)|(.+)$")
             local list = {}
@@ -410,7 +515,7 @@ function S.places(map)
             for at = 1, #group.spots, 4 do
                 local x, y = R.unspot(group.spots, at)
                 if x and y then
-                    list.read[#list.read + 1] = { x = x * wide, y = y * high, id = group.id, n = group.n }
+                    list.read[#list.read + 1] = { x = x * wide, y = y * high, id = Farm.plain(group.id), n = group.n }
                 end
             end
         end

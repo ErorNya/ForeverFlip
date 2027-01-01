@@ -1,6 +1,6 @@
 # Current development status
 
-Updated 31 December 2026.
+Updated 1 January 2027.
 
 ## Releases
 
@@ -38,11 +38,11 @@ uses the same names as the welcome page and Sync.
 ## Farm, built 31 December, not merged and not released
 
 The maintainer gave the word to build the whole plan on 31 December, without GatherMate2_Data. It is on the branch `ff-farm` of the addon and of Sync. The plan is
-`docs/plans/ff-farm-tab-2026-12-28.md` in the workspace. Nothing of it was checked in the game (T273 to T337).
+`docs/plans/ff-farm-tab-2026-12-28.md` in the workspace. The in-game checks T273 to T358 are open.
 
 - What it does and where it stands is in the [guide](user-guide.md#farm). The code is `Modules/Farm*.lua`, `UI/UIFarm*.lua` and `Classic/ClassicFarm.lua`; see the [architecture](architecture.md).
 - Places of ore and herbs come from CMaNGOS classic-db and, since 1 January, from players' recordings. WoW Forever's old zones kept their maps, so they fit. Its
-  new zones have only what players met there, and Retail starts with no places. The player's own finds fill them at once, and places two players found come through Sync once a week.
+  new zones have only what players met there. Retail starts with reports on 12 maps. The player's own finds fill them at once, and places two players found come through Sync once a week.
 - On 1 January 2027 the maintainer asked for a page with every place, a route of one's own, several runs in the table of Run, and merchants led to by the run itself. All of it is on the
   branch. Decided on the way: a route holds 100 stops, five runs can wait, a run with merchants alone ends at the auction house and leaves no entry in My runs, and a route over several
   zones teaches no rate, because its gold an hour belongs to none of them. **Set waypoint** still puts the game's pin, but does not open the game's map.
@@ -56,8 +56,8 @@ The maintainer gave the word to build the whole plan on 31 December, without Gat
 - Later that day all bundled lists were compared with each other, with their sources and with the client's tables of build 71619. What was wrong and how it is kept right: a spot where the maps of two zones
   overlap gets its zone from the five nearest named spots of AllTheThings (28% were wrong, now 0.6%); merchants stand where the old databases have them when AllTheThings shows the cities
   of a later expansion; of two counts of a limited good the smaller is used; rich thorium needs 275, the small vein 245; the second list of merchants (`Data/Merchants.lua`) is gone, and Buy
-  materials, Crafting and Farm read one; `Data/NoDisenchant.lua` comes from the client's own flag. `tests/test_farm_data.py` holds these. Not proved by any second source: the skill for
-  Demonsage and Marefoil, which is set to 300 with care. `Data/Suffixes.lua` is still of build 71091.
+  materials, Crafting and Farm read one; `Data/NoDisenchant.lua` comes from the client's own flag. `tests/test_farm_data.py` holds these. The client's locks 1124 and 4170 confirm 300 for
+  Demonsage, Marefoil and Heavy Thorium. `Data/Suffixes.lua` is still of build 71091.
 - Later on 1 January the card told the maintainer at Melea in Darnassus that her goods are not sold there. They are. The addon read her window before the client had loaded the goods, and it also
   said "not sold" where the gain had only fallen below the least worth a line. Now it reads again until every row is known, a filter in the window or a limited good that has sold out is no proof, and a
   price that fell has a sentence of its own. Old "not sold" notes in saved data are ignored, because nobody can tell which of them were wrong.
@@ -83,15 +83,52 @@ The maintainer gave the word to build the whole plan on 31 December, without Gat
 - Farm stands second in the menu, under Deals, with a **NEW** plate and a tooltip that warns of mistakes, as the maintainer asked on 1 January. `new = true` in `UI.GROUPS` and in the tabs of Simple turns both on;
   take it out once Farm has been checked in the game. Simple keeps the order of its tabs.
 - Runs can be deleted (`Farm.drop`, `Farm.undrop`), asked for the same day. There is no question before it, because **Undo** stands beside the button.
-- The same day both games got lists of their own. WoW Forever: 907 merchants and 11,870 goods, 9,770 of them recorded in a window by its players, 847 from AllTheThings alone and 1,288 that only the
-  two databases of 2006 have (marked, not counted). 891 of the 907 were met by players, all within 100 yards of the spot on the list. Retail: 428 merchants and 1,438 goods out of AllTheThings,
+- WoW Forever has 907 merchants and 11,870 offers. Of these 9,776 have a window recording in forever-db or ForeverDB.
+  Polestar and EG Link confirm 1,420 more. Three offers with conflicting reports of limited stock no longer count as endless.
+  The list marks 11,193 offers, including goods with a limit. 891 of the 907 were met by players, all within 100 yards of the spot on the list. Retail: 428 merchants and 1,438 goods out of AllTheThings,
   1,079 of them also in TrinityCore's database at the same merchant; where both know the spot they agree within 20 yards for 349 of 358. Gear prices of Retail are worked out as the client does it
   (`tools/make_prices.py`) and fit 99% of 11,684 selling prices the addon had noted.
-- No list of Midnight's veins and plants may be used: TrinityCore has none, and VoidGather is offered only on CurseForge, which refused the request, so its licence was not read. TrinityCore has places of older expansions
-  (3,424 in Northrend, 3,406 in Outland); they are not in the addon, because Farm on Retail knows the materials of Midnight only.
+- VoidGather moved to [VoidLayer](https://github.com/bughatti/voidlayer). `tools/make_gather.py` verifies the pinned seed and reads the two sections separately.
+  A Forever report needs an existing material and rank in the zone. Retail matches the wild object name and map in AllTheThings.
+  Slayer's Rise also accepts a Voidstorm variant on the same world inside the parent bounds. It keeps its own coordinates and loops.
+  The seed adds no spawn counts. Retail builds 20 loops from 436 places on 12 maps. Two ore places in Harandar are still short of a loop.
+  The other 102 maps have area lists only. The planner reads those when local, visited, shared or supplied by another addon.
+  The first Retail figure uses materials at three or more distinct stops combined. A measured rate can stand on its own.
+  The three quality IDs share a material on maps. Planted herbs only count towards the loot total.
+  The source folder needs `voidlayer.lua` plus Retail Spell and SpellName. Use `records` for these additions and `fetch` to refresh all sources,
+  then run `forever` and `retail` and format the output with StyLua. Older expansion coordinates from TrinityCore remain outside the package.
+- The current zone can offer Fishing or Skinning to a character with the profession before a first catch. The EG Link examples on Forever need 20 solo windows
+  in that zone and five drops per item. A named target needs the same minimum for that creature and five locations within 120 yards.
+  A fishing spot needs three people, 20 catches and at least five of the fish in Polestar. An older frame needs a matching EG group within 40 yards. Retail uses 11 fishing areas and four local lures. Only personal runs teach a yield for these goals.
+  For 21 limited offers, at least two Forever builds agree on the maximum and one has two or more sources. The availability and timing remain unknown.
+  T351 and T354 need WoW Forever, T352 and T355–T356 need Retail. T353 and T357–T358 need both clients separately.
+- A question mark in the bundled list marks a nearby sighting from EG Link or WowAddons v43. It requires the same map, material and skill within 30 yards.
+  There are 558 additional material matches, covering 519 places with no previous Forever report. The remaining 9,753 have Classic evidence alone.
+  The Marefoil hint gives two broad areas based on the distribution of [Forever object traces](https://github.com/Questie/QuestieDB/blob/9a8195e45df58c30cd9b77a2e5f43131bc62e9a3/src/corrections/Forever/traces/foreverObjectTraces.lua#L3539).
+  No source pins or routes from that list ship with Farm.
+- Stock intervals use the latest seven explicit sold-out to in-stock observations in the same session, market, merchant and item.
+  Three are needed for a median. A missing row, partial window or a gap outside one minute to six hours cannot supply a sample.
+  The previous saved minimum is ignored. A listed interval starts at the first empty shelf. Another empty check past it suppresses the estimate.
 - GatherMate2, GatherLite and Questie are read live (`Modules/FarmAddons.lua`), never copied into the package, the saved data, sharing or Sync. TSM and AllTheThings are not read: TSM adds
   nothing to the client's prices, and AllTheThings' goods are in the list already.
 - The first figures of a zone are marked ~ and are careful on purpose. The player's own rate replaces them within an hour of farming.
+- In the first 1 January lists, five sightings of rich thorium in Mount Hyjal were lost because a small vein nearby gave the same item. Three places were added and two now list both skills.
+  The generator marks the nearest matching material and skill within 40 yards with a +. The 11,571 accepted positions match 7,756 of 18,028 places for at least one material. Where several objects have set chances, only the others
+  split what remains. The estimates changed in 19 zones, including tin in the Wetlands from 11 to 19. These are estimates from the lists, not counts in the running game.
+  `FarmTrip` uses the south-to-north order of each packed list to check finds and reports without opening every place on the continent. See `test_farm_data.py` and `test_farm_retail.py`.
+- The 1 January Forever build uses EG Link observations across 14 live builds and Polestar's vendor confirmations. Run
+  `python tools/make_places.py records <folder>` once for an older source folder, then `python tools/make_places.py forever <folder>` and format
+  `PlacesForever.lua` and `TradersForever.lua` with StyLua. The WowAddons download changes nightly. Keep the checked v43 extract (wowaddons.json) in the source folder. The generator rejects a different digest. The pinned revisions are in `tools/make_forever.py` and `tools/make_gather.py`.
+  Of the 79 checked gathering locks, two belong to starter herbs. Farm excludes 29 Cultivation objects and 16 other containers.
+  EG Link adds 2,519 positions from openings, with the player and map positions checked against each other. Approaches alone do not count.
+  The loops for linen, silk, mageweave and runecloth use 670 solo kills in the new zones. The sample sizes appear on the map.
+  Of the flight records, 156 directions have at least three ordinary timings with matching stops and endpoints. The reverse trip stays separate.
+  WoW Forever 1.60.1.71619 still needs T338 and T340–T343. Retail 12.1.7.71586 needs T339 and T344.
+- Both clients use the same timing and value rules. `Farm.onSite` keeps travel, pauses and errands out of measured yield. `Farm.observed` indexes fishing and leather from the loot log.
+  The two local goals never enter the channel or the weekly upload. The median time between personal finds lives only in the open session.
+  Weekly totals need two runs and ten minutes. Sync publishes the median of at least three uploaders per market, map and goal.
+  `R` is optional in FFM1. Roll out the aggregator before enabling uploads. The previous `farm` setting alone cannot enable `farmRates`.
+  See `test_farm_forecast.py` and Sync's `test_farm_data.py`. T345–T349 remain open on both clients. T350 also needs Retail.
 - What one player reports is shown and never counted. A second player or an own visit has to confirm it.
 - Sharing is off until the player reads what is sent and agrees. Sync has a switch of its own, because its issues on GitHub are public and carry the GitHub name.
 - The aggregator reads farm uploads only after Sync's code with `farm_data.py` is on its main branch. Until then uploads wait as open issues.

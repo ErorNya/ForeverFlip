@@ -145,8 +145,15 @@ class WalkTests(unittest.TestCase):
         # The digit of a place counts from nought: read as from one, Silverleaf stood where Peacebloom grows.
         on_map('''
         local zone=P.zone(1429) local kinds={} local n={}
-        for i,text in ipairs(zone.herbKinds) do kinds[i-1]=tonumber(text:match('%d+')) end
-        for at=5,#zone.herb,5 do local id=kinds[F.FarmRoute.read1(zone.herb,at)] n[id]=(n[id] or 0)+1 end
+        for i,text in ipairs(zone.herbKinds) do kinds[i-1]=text end
+        for at=5,#zone.herb,5 do
+            -- A starter plant can share a place with another herb. Check every item, once per place.
+            local here={}
+            for part in kinds[F.FarmRoute.read1(zone.herb,at)]:gmatch('%S+') do
+                here[tonumber(part:match('^(%d+):'))]=true
+            end
+            for id in pairs(here) do n[id]=(n[id] or 0)+1 end
+        end
         for id,many in pairs(n) do
             local got=#T.places(1429,function(i) return i==id end) assert(got==many,id..': '..got..' of '..many)
             assert(T.tally(1429,function(i) return i==id end)==many)
@@ -234,6 +241,20 @@ class RouteTests(unittest.TestCase):
         V.showMap(1429,'loop',{what=785}) V.at.asked=F.Engine.uptime() UI.common.farm.openAt('map')
         for _=1,2000 do if not T.working() then break end run(0.05) end
         local p=page() assert(V.at.with=='loop' and #p.map.stops==0 and p.say:find('No places of Mageroyal',1,true),p.say)
+        ''')
+
+    def test_hyjal_shows_cloth_evidence_and_unfinished_loops(self):
+        on_map('''
+        world.maps[2482]={name='Mount Hyjal',kind=3,parent=1415,wide=3473,high=2315,c=1,n=5000,w=-1500}
+        local function loop(id)
+            V.showMap(2482,'loop',{what=id}) V.at.asked=F.Engine.uptime() UI.common.farm.openAt('map')
+            for _=1,200 do if not T.working() then break end run(0.05) end
+            return page()
+        end
+        local p=loop(14047)
+        assert(p.hint:find('86 enemies',1,true) and p.hint:find('36%',1,true),p.hint)
+        p=loop(248821)
+        assert(p.say:find('2 of the 3 stops',1,true) and #p.map.stops==0,p.say)
         ''')
 
     def test_the_loop_becomes_a_route_to_change(self):

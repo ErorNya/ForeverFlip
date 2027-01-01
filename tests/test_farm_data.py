@@ -1,6 +1,7 @@
 """The bundled places and merchants of the Farm tab, and the tools that write them (Data/PlacesForever.lua,
 Data/TradersForever.lua, tools/make_places.py, tools/make_merchants.py)."""
 
+import collections
 import json
 import pathlib
 import sys
@@ -11,6 +12,8 @@ from farm_world import world
 from test_addon import ADDON
 
 sys.path.insert(0, str(ADDON.parent / 'tools'))
+import make_forever  # noqa: E402
+import make_gather  # noqa: E402
 import make_merchants  # noqa: E402
 import make_places  # noqa: E402
 import make_seen  # noqa: E402
@@ -119,6 +122,97 @@ class MerchantListTests(unittest.TestCase):
             for _,id in pairs(list) do assert(S.skill[id],id..' without a skill') end
         end
         assert(S.skill[248821]==300 and S.skill[248823]==300)
+        learn('Herbalism',182,240)
+        local _,guess=F.FarmPlan.can(248821)
+        local _,known=F.FarmPlan.can(13468)
+        assert(guess=='Herbalism 300' and known=='Herbalism 300',guess)
+        ''')
+
+    def test_forever_lock_and_loot_agree(self):
+        data('''
+        local db=F.Static.places
+        assert(db.objects[656160]==2447 and db.objects[656161]==765)
+        assert(not db.objects[657410] and db.containers[657410] and not db.objects[657411] and db.containers[657411])
+        local n={}
+        for _,p in ipairs(T.listed(2482)) do
+            for _,i in ipairs(p.items) do if i.seen then n[i.id]=(n[i.id] or 0)+1 end end
+        end
+        assert(n[248815]>=3 and n[248821]>=2 and db.skill[248815]==300)
+        assert(not n[248823] and F.Farm.grows(2482)[248823],'no location for Marefoil yet')
+        assert(F.Farm.first(2482,'herb')[248821]>0)
+        assert(not F.Farm.first(2482,'herb')[248823],'no free income from unlocated herbs')
+        ''')
+
+    def test_nearby_sightings_are_neither_gathers_nor_classic_only(self):
+        data('''
+        local found=0
+        for map in pairs(F.Static.places.zones) do
+            for _,p in ipairs(T.listed(map)) do
+                for _,item in ipairs(p.items) do
+                    if item.nearby then
+                        assert(not item.seen)
+                        found=found+1
+                        if found==1 then
+                            local card=F.FarmView.dot(map,{x=p.x,y=p.y,items={item}})
+                            assert(card.lines[1][1]:find('Spotted nearby',1,true) and card.lines[2][1]=='List date')
+                        end
+                    end
+                end
+            end
+        end
+        assert(found>=500 and not next(P.saved().places))
+        ''')
+
+    def test_hyjal_shows_search_areas_only_until_a_player_locates_marefoil(self):
+        data('''
+        local V=F.FarmView
+        learn('Herbalism',182,300) addItem(248823,'Marefoil',1,'commodity')
+        V.kind='herb' V.showMap(2482)
+        assert(V.page('map').hint:find('Marefoil',1,true))
+        T.own(2482)[1]={id=248823,x=100,y=100,found=1} T.version=T.version+1
+        assert(not V.page('map').hint:find('Marefoil',1,true))
+        ''')
+
+    def test_herbs_start_cautiously_and_learn_from_the_run(self):
+        data('''
+        local id=13463
+        assert(F.Static.places.herbYield[id]==2 and not F.Static.places.herbYield[248821])
+        local m=2482
+        local up=P.zone(m).up
+        assert(P.first(m,id)[id]==math.min(6,up[id])*4)
+        assert(P.first(m,248821)[248821]==math.min(6,up[248821])*2)
+        assert(not P.first(m,'herb')[13468])
+        P.saved().rates[m]={[id]={secs=3600,got={[id]=19}}}
+        assert(P.rate(m,id)[id]==19)
+        ''')
+
+    def test_cloth_in_the_new_zones(self):
+        data('''
+        for _,r in ipairs({{2482,14047,56,58},{2521,2589,8,11},{2548,4306,35,40},{2548,4338,41,44}}) do
+            local map,id=r[1],r[2]
+            local c=F.Farm.zone(map).cloth[id]
+            assert(c.n>=25 and c.kills>=80 and c.chance>=10 and c.chance<=50 and c.low==r[3] and c.top==r[4],id)
+            assert(#T.way(map,id)>=3 and F.Farm.first(map,id)[id]>0)
+        end
+        ''')
+
+    def test_extra_stock_evidence_is_not_a_promise_of_unlimited_stock(self):
+        data('''
+        local function at(npc,item)
+            local hit
+            K.each(K.good(item),function(line,limit,wait,known)
+                if S.npcs[line]:match('^'..npc..' ') then hit={limit=limit,wait=wait,known=known} end
+            end)
+            return assert(hit,npc)
+        end
+        assert(at(1298,11285).known,'Jagged Arrow')
+        local pattern=at(5944,5772) assert(pattern.limit==1 and pattern.known)
+        local fish=at(3497,6289)
+        assert(fish.limit==5 and not fish.wait and fish.known and K.state(3497,6289,fish)=='new')
+        assert(at(3497,6303).limit==1,'one source per build cannot raise the cap')
+        for _,r in ipairs({{12245,1710},{12245,3827},{262471,8489}}) do
+            local g=at(r[1],r[2]) assert(not g.known or g.limit,'stock in dispute')
+        end
         ''')
 
     def test_zones_of_high_level_have_their_ore(self):
@@ -133,6 +227,96 @@ class MerchantListTests(unittest.TestCase):
 
 class RichVeinTests(unittest.TestCase):
     """A rich vein of thorium needs 275, a small one 245."""
+
+    def test_a_find_does_not_turn_a_rich_vein_into_a_small_one(self):
+        data('''
+        local p
+        for _,s in ipairs(T.listed(1447)) do
+            for _,i in ipairs(s.items) do if i.id==10620 and i.need==275 then p=s end end
+        end
+        local function thorium(id) return id==10620 end
+        local before=T.tally(1447,thorium)
+        T.own(1447)[1]={id=10620,x=p.x,y=p.y,found=1,empty=0} T.version=T.version+1
+        assert(#T.places(1447,function(id,need) return thorium(id) and not need end)==0,'a rich vein became small')
+        assert(T.tally(1447,thorium)==before,'one find counted twice')
+        assert(T.open(1447,10620)==0)
+        ''')
+
+    def test_the_tooltip_distinguishes_recordings_from_the_old_list(self):
+        data('''
+        local seen,old=false,false
+        for _,p in ipairs(T.listed(1429)) do
+            if p.group=='ore' then
+                local card=F.FarmView.dot(1429,p)
+                for _,line in ipairs(card.lines) do
+                    seen=seen or line[1]:find('Seen nearby in WoW Forever',1,true)
+                    old=old or line[1]:find('Classic records only',1,true)
+                end
+            end
+        end
+        assert(seen and old,'both sources occur in Elwynn Forest')
+        for _,p in ipairs(T.listed(2482)) do
+            for _,i in ipairs(p.items) do assert(i.seen,'Mount Hyjal has no Classic places') end
+        end
+        ''')
+
+    def test_a_shared_place_counts_once_and_lists_both_skills(self):
+        data('''
+        local V=F.FarmView
+        learn('Mining',186,300)
+        V.kind,V.only='ore',10620
+        local map=V.places(2482)
+        local mixed,said
+        for _,e in ipairs(map.list) do if e.id==10620 then said=e.n end end
+        for _,p in ipairs(map.places) do
+            local small,rich=false,false
+            for _,i in ipairs(p.items) do
+                if i.id==10620 then small=small or not i.need rich=rich or i.need==275 end
+            end
+            if small and rich then mixed=p end
+        end
+        assert(mixed and said==#map.places and said==T.tally(2482,function(id) return id==10620 end))
+        local stop=UI.common.farmMap.spotAt(2482,10620,mixed)
+        local tip=V.dot(2482,stop)
+        assert(#stop.items==2 and tip.lines[1][1]~=tip.lines[2][1])
+        ''')
+
+    def test_a_herb_does_not_count_as_a_find_of_ore(self):
+        data('''
+        local p=T.listed(1429)[1]
+        assert(p.group=='ore')
+        T.own(1429)[1]={id=2447,x=p.x,y=p.y,found=3,empty=0} T.version=T.version+1
+        local tip=F.FarmView.dot(1429,p)
+        assert(tip.lines[#tip.lines][2]=='none yet')
+        ''')
+
+    def test_the_same_place_from_sync_and_a_find_never_add_a_stop(self):
+        data('''
+        local function count()
+            local n=0 for _,s in ipairs(T.way(1429,2770)) do n=n+s.n end
+            return n
+        end
+        local function wants(id) return id==2770 end
+        local places=T.places(1429,wants)
+        local p=places[1] local w,h=T.size(1429) local before=count()
+        local spot=F.FarmRoute.spot(p.x/w,p.y/h)
+        assert(F.FarmShare.load('FFM1\\nP|1429|2|2770|'..spot))
+        assert(#T.places(1429,wants)==#places and count()==before)
+        T.own(1429)[1]={id=2770,x=p.x,y=p.y,found=1,empty=0} T.version=T.version+1
+        assert(#T.places(1429,wants)==#places and T.tally(1429,wants)==#places and count()==before)
+        ''')
+
+    def test_only_new_confirmed_places_change_the_estimated_odds(self):
+        data('''
+        local before=T.odds(1429,2770)
+        local function reports(n)
+            assert(F.FarmShare.load('FFM1\\nP|1429|'..n..'|2770|'..F.FarmRoute.spot(.9,.05)))
+            return T.odds(1429,2770)
+        end
+        assert(reports(1)==before)
+        local places=T.tally(1429,function(id) return id==2770 end)
+        assert(math.abs(reports(2)-P.zone(1429).up[2770]/(places+1))<1e-8)
+        ''')
 
     def test_the_places_follow_the_skill(self):
         data('''
@@ -205,6 +389,47 @@ class OnePriceTests(unittest.TestCase):
 
 
 class NearestTests(unittest.TestCase):
+    def test_every_bundled_loop_reaches_three_stops_and_counts_its_places(self):
+        data('''
+        local R=F.FarmRoute
+        for map,zone in pairs(F.Static.places.zones) do
+            for what,text in pairs(zone.loops or {}) do
+                local way=R.unpackLoop(text,zone.wide,zone.high)
+                assert(#way>=R.LEAST and #text==7*#way,map..' '..what..' has '..#way..' stops')
+                local ranks,n={},0
+                for _,p in ipairs(way) do
+                    assert(p.r>0 and p.r<=#way and not ranks[p.r] and p.n>=1)
+                    ranks[p.r],n=true,n+p.n
+                end
+                local cloth=zone.cloth and zone.cloth[what]
+                local count=cloth and cloth.n or T.tally(map,function(id) return P.takes(what,id) end)
+                assert(count==n,map..' '..what..' has '..n..' of '..count..' places')
+            end
+        end
+        assert(T.known(1416,3369)==1 and T.known(1424,3858)==2)
+        ''')
+
+    def test_packed_rows_run_from_south_to_north_and_every_spot_matches(self):
+        data('''
+        local R=F.FarmRoute
+        for map,zone in pairs(F.Static.places.zones) do
+            for _,group in ipairs({'ore','herb'}) do
+                local last=R.FULL
+                for at=3,#(zone[group] or ''),5 do
+                    local y=R.read2(zone[group],at)
+                    assert(y<=last,map..' '..group..' out of order') last=y
+                end
+            end
+            local places=T.listed(map)
+            for i=1,#places,20 do
+                local p=places[i]
+                table.insert(T.own(map),{id=p.items[1].id,x=p.x,y=p.y,found=1,empty=0})
+            end
+            T.version=T.version+1
+            assert(#T.all(map)==#places and T.tally(map,function() return true end)==#places,map)
+        end
+        ''')
+
     def test_the_grid_finds_what_a_look_at_all_finds(self):
         data('''
         local R=F.FarmRoute local places=T.listed(1413) local near,all=R.grid(places),R.nearest(places)
@@ -265,6 +490,82 @@ class RecordingTests(unittest.TestCase):
         def place(m, x, y):
             return 0, x * 1000, y * 1000
 
+    def test_seed_reports_are_separate_and_only_gathering_positions_count(self):
+        text = """if forever then   -- forever: 3 spots
+VG.SeedData = {
+[1]="h,1400,900,Herb;s,5000,3500,Beast;m,0,500,Ore",
+}
+else   -- retail: 1 spots
+VG.SeedData = {
+[1]="m,4000,2100,Ore",
+}
+"""
+        self.assertEqual(list(make_gather.reports(text, "forever")), [(1, "herb", .14, .09, "Herb")])
+        self.assertEqual(list(make_gather.reports(text, "retail")), [(1, "ore", .4, .21, "Ore")])
+        with self.assertRaises(ValueError):
+            list(make_gather.reports(text.replace("3 spots", "4 spots"), "forever"))
+
+    def test_extra_pins_do_not_raise_zone_counts_or_introduce_a_different_rank(self):
+        places = {1: {'ore': {(100, 100): collections.Counter({10620: .7})}}}
+        up = {1: collections.Counter({10620: .7})}
+        reports = {(1, 324): [(.12, .10), (.2, .4)], (1, 175404): [(.4, .4)]}
+        records = make_places.met(self.Flat, places, up, {324: 10620, 175404: 10620}, {175404: 275},
+                                  self.seen({}), {10620}, reports=reports)
+        self.assertEqual(len(records), 2)
+        self.assertTrue(all(i == 10620 for _, _, i in records))
+        self.assertEqual(up[1], {10620: .7})
+
+    def test_catch_and_skin_examples_use_plain_solo_windows_in_one_zone(self):
+        p = dict(uiMap=1, mapX=.25, mapY=.15, worldX=250, worldY=150, instance=0)
+        row = dict(windows=30, positions=[p])
+        keys = ['fishing:1', 'fishing:1|group', 'fishing:2', 'npc:3|spell:8617', 'npc:3|spell:8617|quest',
+                'npc:3|spell:8617|bountifulHarvest:1', 'npc:3|spell:99999']
+        sources = dict.fromkeys(keys, row)
+        sources['npc:3|spell:8618'] = dict(row, positions=[p, dict(p, instance=2)])
+        found = [key for _, _, key, _, _ in make_gather.solo({'sources': sources}, self.Flat)]
+        self.assertEqual(found, ['fishing:1', 'npc:3|spell:8617'])
+
+    def test_nearby_matches_only_the_nearest_place_of_the_right_rank(self):
+        places = {1: {'ore': {(101, 100): {10620: 1}, (110, 100): {(10620, 275): .6}, (120, 100): {(10620, 275): .4}}}}
+        observed = {(1, 175404): [(.101, .10), (.6, .7), (0, .1)], (2, 175404): [(.11, .10)]}
+        matches = make_forever.corroborate(self.Flat, places, {175404: 10620}, {175404: 275}, {10620}, observed)
+        self.assertEqual(matches, {(1, (110, 100), (10620, 275))})
+        self.assertEqual(len(places[1]['ore']), 3)
+
+    def test_world_and_zone_have_to_match(self):
+        p = dict(uiMap=1, mapX=0.25, mapY=0.15, worldX=250, worldY=150, instance=0)
+        positions = [p, dict(p, instance=1), dict(p, worldX=254), dict(p, uiMap=0), dict(p, mapY=0)]
+        self.assertEqual(list(make_forever.positions({'positions': positions}, self.Flat)), [(1, 0.25, 0.15)])
+
+    def test_two_sources_at_a_single_place_share_the_same_weight(self):
+        places = {1: {'herb': {(100, 100): collections.Counter({2447: 1})}}}
+        up = {1: collections.Counter({2447: 1})}
+        seen = self.seen({'sp': {'o:656160': {'1': [102, 100]}}})
+        batch = {(1, 656160): [(0.101, 0.1)], (1, 656161): [(0.101, 0.1)]}
+        records = make_places.met(self.Flat, places, up, {656160: 2447, 656161: 765}, {}, seen, set(), [batch, batch])
+        self.assertEqual(records, {(1, (100, 100), 2447), (1, (100, 100), 765)})
+        self.assertEqual(up[1], {2447: 0.5, 765: 0.5})
+
+    def test_a_report_matches_only_the_nearest_vein_of_the_same_skill(self):
+        places = {1: {'ore': {(100, 100): collections.Counter({10620: 0.3}),
+                              (110, 100): collections.Counter({(10620, 275): 0.2}),
+                              (130, 100): collections.Counter({(10620, 275): 0.1})}}}
+        up = {1: collections.Counter({10620: 0.6})}
+        seen = self.seen({'sp': {'o:175404': {'1': [102, 100, 102, 100, 200, 200]}, 'o:324': {'1': [207, 200]}}})
+        records = make_places.met(self.Flat, places, up, {324: 10620, 175404: 10620}, {175404: 275}, seen, {10620})
+        self.assertIn((10620, 275), places[1]['ore'][200, 200])
+        self.assertEqual(records, {(1, (110, 100), (10620, 275)), (1, (207, 200), 10620), (1, (200, 200), (10620, 275))})
+
+    def test_two_skills_at_one_spot_add_no_extra_ore(self):
+        places = {1: {'ore': {(100, 100): collections.Counter({10620: 0.4})}}}
+        up = {1: collections.Counter({10620: 0.4})}
+        seen = self.seen({'sp': {'o:175404': {'1': [102, 100, 101, 100, 1500, 100]}}})
+        records = make_places.met(self.Flat, places, up, {175404: 10620}, {175404: 275}, seen, {10620})
+        self.assertEqual(records, {(1, (100, 100), (10620, 275))})
+        self.assertEqual(places[1]['ore'][100, 100], {10620: 0.2, (10620, 275): 0.2})
+        self.assertEqual(up[1][10620], 0.4)
+
+
     def seen(self, *recordings, npcs='', sold=''):
         folder = pathlib.Path(tempfile.mkdtemp())
         (folder / 'seen' / 'recorded').mkdir(parents=True)
@@ -297,6 +598,11 @@ class RecordingTests(unittest.TestCase):
 
 
 class SpawnGroupTests(unittest.TestCase):
+    def test_only_entries_without_a_chance_share_the_rest(self):
+        chances = make_places.pool_shares({'a': (1, 10), 'b': (1, 30), 'c': (1, 0), 'd': (1, 0),
+                                          'e': (2, 0), 'f': (2, 0), 'g': (3, 25)})
+        self.assertEqual(chances, {'a': 0.1, 'b': 0.3, 'c': 0.3, 'd': 0.3, 'e': 0.5, 'f': 0.5, 'g': 0.25})
+
     def test_a_group_gives_its_list_to_every_spot(self):
         folder = pathlib.Path(tempfile.mkdtemp())
         (folder / 'classic.sql').write_text(

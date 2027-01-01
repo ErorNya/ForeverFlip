@@ -196,12 +196,16 @@ class ResultTests(unittest.TestCase):
         world.points[1415]={point(2,'Stormwind',1453),point(4,'Sentinel Hill',1436)}
         world.map,world.x,world.y=1453,0.5,0.5 T.forgetFlights()
         local guess,about=T.between({map=1453,x=0.5,y=0.5},{map=1436,x=0.5,y=0.5})
-        assert(guess>0 and about,'a guess')
+        assert(math.abs(guess-88)<2 and about,'78 seconds plus boarding')
+        local back,estimate=T.between({map=1436,x=0.5,y=0.5},{map=1453,x=0.5,y=0.5})
+        assert(math.abs(back-92)<2 and estimate,'82 in the other direction')
         fire('PLAYER_CONTROL_LOST') world.taxi=true run(90)
         world.map,world.taxi=1436,false fire('PLAYER_CONTROL_GAINED')
         assert(F.db.farm.flights['2:4']==90,tostring(F.db.farm.flights['2:4']))
         local secs,still=T.between({map=1453,x=0.5,y=0.5},{map=1436,x=0.5,y=0.5})
         assert(math.abs(secs-100)<2 and not still,'and ten seconds to get on: '..secs)
+        local reverse,aboutBack=T.between({map=1436,x=0.5,y=0.5},{map=1453,x=0.5,y=0.5})
+        assert(reverse==back and aboutBack,'a personal flight only replaces its own direction')
         ''')
 
 

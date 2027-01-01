@@ -2,6 +2,7 @@
 which merchant sells what.
 
     python tools/make_places.py fetch  <folder>          gets the sources into a folder outside the repository
+    python tools/make_places.py records <folder>         refresh field records and Retail journal tables
     python tools/make_places.py forever <folder>         Data/PlacesForever.lua and Data/TradersForever.lua
     python tools/make_places.py retail <folder>          Data/PlacesRetail.lua and Data/TradersRetail.lua
 
@@ -12,6 +13,8 @@ Sources, all of them free to use in a GPLv3 addon (see NOTICE.md):
 - VMaNGOS (GPL-2.0 or later): a second account of the same merchants, made apart from the first.
 - AllTheThings (MIT): which material grows in which zone of this game, and its merchants' goods worth collecting.
 - forever-db and ForeverDB.net (GPL-3.0): what players of this game recorded, read by tools/make_seen.py.
+- EG Link (CC BY 4.0) and Polestar (GPL-3.0): field observations, read by tools/make_forever.py.
+- VoidLayer (GPL-3.0): gathering reports for each game, read by tools/make_gather.py.
 - The game client's own tables, read from wago.tools: maps and their sizes, items' prices, the skill a vein needs.
 
 CMaNGOS describes the game of 2006. WoW Forever's old zones kept their maps, so the places fit: most veins
@@ -33,6 +36,8 @@ import urllib.request
 import zipfile
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 
+import make_forever
+import make_gather
 import make_merchants
 import make_prices
 import make_retail
@@ -47,7 +52,7 @@ VMANGOS = "https://api.github.com/repos/vmangos/core/releases/tags/db_latest"
 ATT = "ATTWoWAddon/AllTheThings"
 TABLES = {
     FOREVER: ("UiMap", "UiMapAssignment", "ItemSparse", "Lock", "FactionTemplate", *make_prices.TABLES),
-    RETAIL: ("UiMap", "UiMapAssignment", "ItemSparse", "FactionTemplate", *make_prices.TABLES, *make_prices.SQUISHED),
+    RETAIL: ("UiMap", "UiMapAssignment", "Spell", "SpellName", "ItemSparse", "FactionTemplate", *make_prices.TABLES, *make_prices.SQUISHED),
 }
 KEEP = (
     "gameobject gameobject_template gameobject_spawn_entry pool_gameobject pool_pool pool_template "
@@ -71,8 +76,6 @@ HERB = {
 CLOTH = {2589: "Linen", 2592: "Wool", 4306: "Silk", 4338: "Mageweave", 14047: "Runecloth", 14256: "Felcloth"}
 # Taken into the lists only as "may also come up": they have no places of their own.
 RARE = {2775, 2776, 7911, 13468}
-# Nobody has written down yet what the two herbs of Mount Hyjal need; its ore needs as much.
-GUESSED = {248821: 300, 248823: 300}
 CITIES = {1453, 1454, 1455, 1456, 1457, 1458}
 OLD = 1458  # the last zone map of 2006: the places of that game are not looked for in the new zones
 NEW = 200000  # items from here on are WoW Forever's own
@@ -105,6 +108,8 @@ def fetch(folder):
         for table in tables:
             get(f"https://wago.tools/db2/{table}/csv?build={build}", folder / f"{table}-{build}.csv")
     make_seen.fetch(folder)
+    make_forever.fetch(folder, get)
+    make_gather.fetch(folder, get)
     fetch_lists(folder)
     make_retail.fetch(folder, get)
     (folder / "read.txt").write_text(datetime.date.today().isoformat(), encoding="utf-8")
@@ -343,6 +348,20 @@ def groups(folder, kind):
     return out
 
 
+def pool_shares(pool_of):
+    """The chance of each object when the pool picks one. Several can have a set chance."""
+    free, given = collections.Counter(), collections.Counter()
+    for pool, chance in pool_of.values():
+        if chance:
+            given[pool] += chance
+        else:
+            free[pool] += 1
+    return {
+        guid: (chance or max(0, 100 - given[pool]) / free[pool]) / 100
+        for guid, (pool, chance) in pool_of.items()
+    }
+
+
 def nodes(folder, zones):
     """{ map: { "ore"/"herb": [(x, y, {item: chance})] } } and how many of each item are up at a time."""
     wanted = {}
@@ -370,13 +389,8 @@ def nodes(folder, zones):
     pool_of = {r[0]: (r[1], float(r[2])) for r in rows(folder, "pool_gameobject")}
     pools = {r[0]: (int(r[1]), r[2]) for r in rows(folder, "pool_template")}
     mother = {r[0]: (r[1], float(r[2])) for r in rows(folder, "pool_pool")}
-    members, children = collections.Counter(), collections.Counter()
-    given = collections.Counter()
-    for guid, (pool, chance) in pool_of.items():
-        members[pool] += 1
-        given[pool] += chance
-    for pool, (top, _) in mother.items():
-        children[top] += 1
+    shares = pool_shares(pool_of)
+    children = collections.Counter(top for top, _ in mother.values())
 
     def named_in(text, inside):
         text = text.lower()
@@ -401,13 +415,11 @@ def nodes(folder, zones):
 
     def often(guid):
         """The share of the time in which this object is up: its chance in its pool, and the pool's in the one above."""
-        pool, chance = pool_of.get(guid, (None, 0))
-        if not pool:
+        if guid not in pool_of:
             return grouped[guid][2] if guid in grouped else 1.0
+        pool = pool_of[guid][0]
         limit = pools[pool][0] if pool in pools else 1
-        free = members[pool] - (1 if given[pool] > 0 else 0)
-        own = chance / 100 if chance else (max(0, 100 - given[pool]) / 100) / max(1, free if given[pool] else members[pool])
-        up = min(1.0, own * limit)
+        up = min(1.0, shares[guid] * limit)
         while pool in mother:
             pool, _ = mother[pool]
             limit = pools[pool][0] if pool in pools else 1
@@ -446,48 +458,94 @@ def nodes(folder, zones):
     return places, up, skill, {int(entry): kept[1] for entry, kept in wanted.items()}, rich
 
 
+OFFSETS = sorted(((a, b) for a in range(-3, 4) for b in range(-3, 4)), key=lambda d: (math.hypot(*d), d))
+
+
+def spot_key(spots, x, y):
+    # Veins of several ores in one place are one object each, a few inches apart.
+    key = round(x), round(y)
+    for dx, dy in OFFSETS:
+        near = key[0] + dx, key[1] + dy
+        if near in spots:
+            return near
+    return key
+
+
 def put(places, up, zones, m, x, y, entries, wanted, often):
     for entry, share in entries:
         kind, item, *need = wanted[entry]
-        # Veins of several ores in one place are one object each, a few inches apart.
-        key = (round(x), round(y))
-        for near in sorted(((a, b) for a in range(-3, 4) for b in range(-3, 4)), key=lambda d: (math.hypot(*d), d)):
-            if (key[0] + near[0], key[1] + near[1]) in places[m][kind]:
-                key = (key[0] + near[0], key[1] + near[1])
-                break
+        key = spot_key(places[m][kind], x, y)
         spots = places[m][kind].setdefault(key, collections.Counter())
         spots[(item, need[0]) if need else item] += often * share
         up[m][item] += often * share
 
 
-def met(zones, places, up, objects, rich, seen, ores):
-    """Adds the veins and plants players of this game met where the places have none of that kind."""
+def met(zones, places, up, objects, rich, seen, ores, openings=(), reports=None):
+    """Add missing places and return the material and skill players saw at each spot."""
     count, total, near = collections.Counter(), collections.defaultdict(list), collections.defaultdict(list)
+    records = set()
     for m, kinds in places.items():
         for kind, spots in kinds.items():
             for (x, y), items in spots.items():
                 for i, often in items.items():
                     item = i[0] if isinstance(i, tuple) else i
-                    near[m, item].append((x, y))
+                    near[m, i].append(((x, y), (x, y)))
                     total[item].append(often)
                     total[kind].append(often)
-    for (m, entry), spots in sorted(seen.nodes.items()):
+    # Keep the original anchor of each recording. All later builds use the same nearest-neighbour index.
+    def batches():
+        for batch in (seen.nodes, *openings):
+            for key, spots in sorted(batch.items()):
+                yield key, spots, False
+        for key, spots in sorted((reports or {}).items()):
+            yield key, spots, True
+
+    for (m, entry), spots, seed in batches():
         if entry not in objects or m not in zones.box or m in CITIES:
             continue
         item = objects[entry]
         kind = "ore" if item in ores else "herb"
         # How often one is up there nobody has counted: as often as elsewhere.
         shares = total[item] or total[kind]
-        wanted = {entry: (kind, item, rich[entry]) if entry in rich else (kind, item)}
+        often = sum(shares) / len(shares)
+        material = (item, rich[entry]) if entry in rich else item
+        candidates = near[m, material]
+        if seed and not candidates:
+            continue  # The seed alone cannot introduce a material or a higher skill to a zone.
         for u, v in sorted(set(spots)):
-            world, x, y = zones.place(m, u, v)
-            if any(math.dist((x, y), q) <= SAME for q in near[m, item]):
-                count["known"] += 1
+            if not (0 < u < 1 and 0 < v < 1):
                 continue
-            near[m, item].append((x, y))
-            put(places, up, zones, m, x, y, [(entry, 1)], wanted, sum(shares) / len(shares))
-            count["new zones" if m > OLD else "old zones"] += 1
+            _, x, y = zones.place(m, u, v)
+            distance, key = min(((math.dist((x, y), q), k) for q, k in candidates), default=(math.inf, None))
+            if distance <= SAME:
+                count["known"] += 1
+            else:
+                key = spot_key(places[m][kind], x, y)
+                items = places[m][kind].setdefault(key, collections.Counter())
+                # When a rich and a small vein share a spot, keep both skills. Only one can be up.
+                other = next((i for i in items if (i[0] if isinstance(i, tuple) else i) == item), None)
+                if other is not None:
+                    items[other] /= 2
+                    items[material] = items[other]
+                else:
+                    # An extra alternative at one spot cannot put more than one plant or vein there.
+                    items[material] = often
+                    # The seed gives no count of simultaneous spawns. Keep the existing zone estimate.
+                    if not seed:
+                        up[m][item] += often
+                    total_here = sum(items.values())
+                    if total_here > 1:
+                        for candidate, weight in items.items():
+                            base = candidate[0] if isinstance(candidate, tuple) else candidate
+                            items[candidate] = weight / total_here
+                            if not seed:
+                                up[m][base] -= weight - items[candidate]
+                # Compare recordings before rounding to yards, or a place on the edge of SAME can disappear.
+                candidates.append(((x, y), key))
+                count["new zones" if m > OLD else "old zones"] += 1
+            records.add((m, key, material))
     print(f"veins and plants players met: {dict(count)}")
+    return records
 
 
 HIDDEN = {"Unseen"}  # invisible to most players
@@ -635,6 +693,7 @@ def runner():
             local R, want = ForeverFlip.FarmRoute, nil
             if kinds then want = function(k) return kinds[k] end end
             local stops = R.stops(R.places(text, wide, high), want)
+            if #stops < R.LEAST then return nil, 0, 0 end
             local way = R.rank(R.loop(stops))
             return R.packLoop(way, wide, high), #way, R.length(way)
         end"""
@@ -659,10 +718,20 @@ def forever(folder, players):
     enemies = cloth(folder, zones)
     grows, now, objects = att_places(folder, zones)
     seen.update(objects)
-    met(zones, found, up, seen, rich, players, set(ORE) | new_ore(folder))
-    skill.update(now)  # this game's numbers stand before those of 2006
-    for item in GUESSED.keys() & set(seen.values()):
-        skill.setdefault(item, GUESSED[item])
+    skill.update(now)
+    ores = set(ORE) | new_ore(folder)
+    locks = {int(r["ID"]): r for r in table(folder, "Lock", FOREVER)}
+    checked, containers = make_forever.skills(folder, locks, seen, rich, skill, ores)
+    if missing := set(seen.values()) - skill.keys():
+        raise ValueError(f"No gathering skill for {sorted(missing)}")
+    openings, amounts, samples = make_forever.loot(folder, zones, seen, checked, HERB, enemies, CLOTH_CHANCE)
+    reports = make_gather.forever(folder, checked, seen, rich, ores, zones, CITIES)
+    records = met(zones, found, up, seen, rich, players, ores, openings, reports)
+    observed = make_forever.nearby(folder, zones, seen, checked, ores)
+    nearby = make_forever.corroborate(zones, found, seen, rich, ores, observed) - records
+    print("Additional nearby sightings:", len(nearby))
+    flights = make_forever.flights(folder)
+    examples = make_gather.examples(folder, zones, table(folder, "Item", FOREVER), table(folder, "ItemSparse", FOREVER))
     jobs, zone_lines, counted = [], {}, collections.Counter()
     for m in sorted(set(found) | set(enemies) | set(grows)):
         wide, high = zones.size(m)
@@ -672,9 +741,14 @@ def forever(folder, players):
             kinds, text = [], []
             for (x, y), items in sorted(spots.items()):
                 total = sum(items.values()) or 1
-                shares = sorted(((round(100 * v / total), i if isinstance(i, tuple) else (i, 0)) for i, v in items.items()), reverse=True)
+                shares = []
+                for i, v in items.items():
+                    key = (m, (x, y), i)
+                    mark = "+" if key in records else "?" if key in nearby else ""
+                    shares.append((round(100 * v / total), i if isinstance(i, tuple) else (i, 0), mark))
+                shares.sort(reverse=True)
                 # Shares in steps of ten keep the number of kinds small.
-                name = tuple((i, max(1, round(s / 10)), need) for s, (i, need) in shares)
+                name = tuple((i, max(1, round(s / 10)), need, met_here) for s, (i, need), met_here in shares)
                 if name not in kinds:
                     kinds.append(name)
                 sx, sy = zones.share(m, x, y)
@@ -702,28 +776,35 @@ def forever(folder, players):
         loops = collections.defaultdict(dict)
         longest = 0
         for (m, name), packed, stops, length in pool.map(loop, jobs, chunksize=4):
+            if not packed:
+                continue  # Nearby places can all belong to one stop. Leave them on the map.
             loops[m][name] = packed
             counted["stops"] += stops
             longest = max(longest, stops)
     out = [
         "-- Where ore and herbs grow and which enemies carry cloth in WoW Forever, with the loops through them.",
         "-- Written by tools/make_places.py from CMaNGOS classic-db (GPL-3.0), AllTheThings (MIT) and what players",
-        "-- recorded for forever-db and ForeverDB.net (GPL-3.0); see NOTICE.md.",
+        "-- recorded for forever-db, ForeverDB.net and VoidLayer (GPL-3.0). Positions, skills, yields and flight times adapted",
+        "-- from Efficient Games (https://efficient.games), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). See NOTICE.md.",
         "local F = ForeverFlip",
         "F.Static = F.Static or {}",
         "-- skill: what a vein or plant needs. kinds: the materials of a place, how many times in ten each comes up, and the",
-        "-- skill when this one needs more, as a rich vein does.",
+        f"-- skill when this one needs more, as a rich vein does. A + means players recorded this kind within {SAME} yards.",
         "-- ore, herb: five characters a place (FarmRoute.places). loops: seven a stop (FarmRoute.unpackLoop).",
         "-- up: how many are there at a time. grows: seen in this zone, places unknown.",
         "F.Static.places = {",
         f'    date = "{(folder / "read.txt").read_text().strip()}",',
         "    skill = { " + ", ".join(f"[{i}] = {s}" for i, s in sorted(skill.items())) + " },",
-        *listed("ore", {i for i in seen.values() if i in ORE or i in new_ore(folder)}),
-        *listed("herb", {i for i in seen.values() if i not in ORE and i not in new_ore(folder)}),
+        "    containers = { " + ", ".join(f"[{i}] = true" for i in sorted(containers)) + " },",
+        "    herbYield = { " + ", ".join(f"[{i}] = {n}" for i, n in sorted(amounts.items())) + " },",
+        "    flights = { " + ", ".join(f'["{k}"] = {v:g}' for k, v in sorted(flights.items())) + " },",
+        *listed("ore", set(seen.values()) & ores),
+        *listed("herb", set(seen.values()) - ores),
         *objects_of(seen),
         "    rich = { " + ", ".join(f"[{e}] = {n}" for e, n in sorted(rich.items())) + " }, -- what a rich vein needs",
         "    -- The map of each area: Questie names its places by area.",
         "    areas = { " + ", ".join(f"[{a}] = {m}" for a, m in sorted(zones.area.items())) + " },",
+        *activities(examples),
         *boxes(folder, zones),
         "    zones = {",
     ]
@@ -733,7 +814,8 @@ def forever(folder, players):
         out.append(f"            wide = {round(wide)}, high = {round(high)},")
         for kind in ("ore", "herb"):
             if entry["text"][kind]:
-                names = ", ".join(quote(" ".join(f"{i}:{s}" + (f":{need}" if need else "") for i, s, need in k)) for k in entry["kinds"][kind])
+                names = ", ".join(quote(" ".join(f"{i}:{s}" + (f":{need}" if need else "") + recorded
+                                                 for i, s, need, recorded in k)) for k in entry["kinds"][kind])
                 out.append(f"            {kind} = {quote(entry['text'][kind])},")
                 out.append(f"            {kind}Kinds = {{ {names} }},")
         ups = {i: v for i, v in up.get(m, {}).items() if i not in RARE}
@@ -742,7 +824,8 @@ def forever(folder, players):
         if entry.get("cloth"):
             out.append("            cloth = {")
             for i, (n, chance, low, top) in entry["cloth"].items():
-                out.append(f"                [{i}] = {{ n = {n}, chance = {chance}, low = {low}, top = {top} }},")
+                sample = f", kills = {samples[m, i]}" if (m, i) in samples else ""
+                out.append(f"                [{i}] = {{ n = {n}, chance = {chance}, low = {low}, top = {top}{sample} }},")
             out.append("            },")
         there = {i for kind in ("ore", "herb") for k in entry["kinds"][kind] for i, *_ in k}
         more = sorted(grows.get(m, set()) - there)
@@ -757,8 +840,19 @@ def forever(folder, players):
         out.append("        },")
     out += ["    },", "}"]
     write("PlacesForever.lua", out)
-    print(dict(counted), "zones", len(zone_lines), "loops", len(jobs), "longest", longest)
+    print(dict(counted), "zones", len(zone_lines), "loops", sum(map(len, loops.values())), "longest", longest)
     return zones
+
+
+def activities(examples):
+    def encode(value):
+        return quote(value) if isinstance(value, str) else str(value)
+
+    lines = ["    activities = {"]
+    for m, by in sorted(examples.items()):
+        entries = [f"{kind} = {{ " + ", ".join(map(encode, items)) + " }" for kind, items in sorted(by.items())]
+        lines.append(f"        [{m}] = {{ " + ", ".join(entries) + " },")
+    return lines + ["    },"]
 
 
 def listed(name, items):
@@ -782,30 +876,92 @@ MIDNIGHT = {"EVERSONG_WOODS": 2395, "VOIDSTORM": 2405, "HARANDAR": 2413, "ZULAMA
 RETAIL_CLOTH = ((236963, 236965), (237015, 237016), (237017, 237018))  # Midnight's, in both qualities
 
 
+def retail_nodes(folder, zones):
+    current = make_retail.today
+    root = folder / "att-retail"
+    constants = current((root / "maps.lua").read_text(encoding="utf-8"))
+    maps = {name: int(number) for name, number in
+            re.findall(r"^\s*([A-Z][A-Z0-9_.]+)\s*=\s*(\d+)", constants, re.M)}
+    parents = {int(r["ID"]): int(r["ParentUiMapID"]) for r in table(folder, "UiMap", RETAIL)
+               if r["Type"] == "3" and r["System"] == "0"}
+    allowed = parents.keys() & zones.box.keys()
+    allowed -= make_retail.CHANGED | make_retail.CLOSED | make_retail.UNSURE | make_retail.CITIES.keys()
+    allowed -= {2393, 2112, 2339, *range(1411, 1459)}
+    classes = {int(r["ID"]): r["SubclassID"] for r in table(folder, "Item", RETAIL) if r["ClassID"] == "7"}
+    items = {int(r["ID"]): r["Display_lang"] for r in table(folder, "ItemSparse", RETAIL) if r["Bonding"] == "0"}
+    grows, objects, plants = collections.defaultdict(set), {}, {}
+    kinds, names, qualities = {}, {}, collections.defaultdict(dict)
+    entries = []
+    for job, kind, subclass in (("mining", "ore", "7"), ("herbalism", "herb", "9")):
+        text = current((root / f"{job}.lua").read_text(encoding="utf-8"))
+        for m in re.finditer(r"^\s*o\((\d+),\s*\{[ \t]*--[ \t]*([^\n]*)", text, re.M):
+            body = block(text, text.index("{", m.start()))
+            area = re.search(r"\bmaps\s*=\s*\{(.*?)\}", body, re.S)
+            gives = re.search(r"\bgather\((.*?)\)", body, re.S)
+            if not area or not gives or "REMOVED_" in body:
+                continue
+            ids = {maps.get(n) for n in re.findall(r"\b[A-Z][A-Z_0-9.]+\b", re.sub(r"--[^\n]*", "", area[1]))}
+            name = m[2].strip()
+            planted = name.startswith(("Transplanted ", "Self-Grown "))
+            active = ids & allowed
+            if not active and not planted:
+                continue
+            first = re.match(r"\s*\{?\s*(\d+)", gives[1])
+            item = int(first[1]) if first else None
+            if classes.get(item) != subclass or not items.get(item):
+                continue
+            material = items[item]
+            if material.removesuffix(" Ore") not in name:
+                continue
+            for number, stars in re.findall(r"^\s*(\d+),?[ \t]*--[ \t]*[^+\n]+?(\++)[ \t]*$", gives[1], re.M):
+                number = int(number)
+                if classes.get(number) == subclass and items.get(number) == material:
+                    if qualities[material].setdefault(len(stars), number) != number:
+                        raise ValueError(f"Conflicting quality for {material}")
+            entries.append((int(m[1]), name, item, kind, active, planted))
+    second, third = dict(RETAIL_CLOTH), {}
+    for entry, name, item, kind, active, planted in entries:
+        grades = qualities.get(items[item])
+        if grades:
+            if 1 not in grades or item not in grades.values():
+                continue
+            item = grades[1]
+            for rank, target in ((2, second), (3, third)):
+                if rank in grades:
+                    target[item] = grades[rank]
+        kinds[item] = kind
+        if planted:
+            plants[entry] = item
+            continue
+        if objects.setdefault(entry, item) != item:
+            raise ValueError(f"Conflicting object {entry}")
+        for z in active:
+            grows[z].add(item)
+            key = z, kind, name
+            if names.setdefault(key, item) != item:
+                raise ValueError(f"Ambiguous gathering object: {key}")
+    child = maps["MAP.MIDNIGHT.SLAYERS_RISE_OUTDOOR"]
+    parent = maps["MAP.MIDNIGHT.VOIDSTORM"]
+    if child in allowed and parents[child] == parent:
+        w, a, b, c, d = zones.box[child]
+        world, x, y, xx, yy = zones.box[parent]
+        if w == world and x <= a < c <= xx and y <= b < d <= yy:
+            for (m, kind, name), item in list(names.items()):
+                if m == parent:
+                    names.setdefault((child, kind, name), item)
+    return grows, second, third, objects, plants, kinds, names
+
+
 def retail(folder):
     zones = Zones(folder, RETAIL)
-    grows, second, objects = collections.defaultdict(set), dict(RETAIL_CLOTH), {}
-    kinds = {}
-    for name, kind in (("mining", "ore"), ("herbalism", "herb")):
-        text = (folder / "att-retail" / f"{name}.lua").read_text(encoding="utf-8")
-        for m in re.finditer(r"\bo\((\d+),\s*\{[ \t]*--[ \t]*([^\n]*)", text):
-            body = block(text, text.index("{", m.start()))
-            gives = re.search(r"gather\((.*?)\n\s*\)", body, re.S)
-            maps = {MIDNIGHT[z] for z in re.findall(r"MAP\.MIDNIGHT\.([A-Z_]+)", body) if z in MIDNIGHT}
-            items = re.findall(r"^\s*(\d+),?\s*-- ([^+\n]+?)(\+*)$", gives[1], re.M) if gives else []
-            if not maps or not items:
-                continue
-            main, name_of, _ = items[0]
-            objects[int(m[1])], kinds[int(main)] = int(main), kind
-            for item, other, stars in items[1:]:
-                if other == name_of and stars == "++":
-                    second[int(main)] = int(item)
-            for z in maps:
-                grows[z].add(int(main))
+    grows, second, third, objects, plants, kinds, names = retail_nodes(folder, zones)
+    points = make_gather.retail(folder, zones, names, SAME)
+    located = {m for m, _ in points}
+    for (m, _), spots in points.items():
+        grows[m].update(item for _, _, item in spots)
     out = [
-        "-- What grows in the zones of Midnight on Retail. No open list has the places themselves, so the addon learns",
-        "-- them from what the player and other players find.",
-        "-- Written by tools/make_places.py from AllTheThings (MIT); see NOTICE.md.",
+        "-- What grows on Retail and where players have gathered it. A + marks a reported place.",
+        "-- Written by tools/make_places.py from AllTheThings (MIT) and VoidLayer (GPL-3.0). See NOTICE.md.",
         "local F = ForeverFlip",
         "F.Static = F.Static or {}",
         "-- second: the same material in the better quality.",
@@ -813,17 +969,36 @@ def retail(folder):
         f'    date = "{(folder / "read.txt").read_text().strip()}",',
         "    skill = {},",
         "    second = { " + ", ".join(f"[{a}] = {b}" for a, b in sorted(second.items())) + " },",
+        "    third = { " + ", ".join(f"[{a}] = {b}" for a, b in sorted(third.items())) + " },",
+        "    planted = { " + ", ".join(f"[{e}] = {i}" for e, i in sorted(plants.items())) + " },",
         "    clothItems = { " + ", ".join(str(a) for a, _ in RETAIL_CLOTH) + " }, -- from enemies all over Midnight",
         *listed("ore", {i for i, k in kinds.items() if k == "ore"}),
         *listed("herb", {i for i, k in kinds.items() if k == "herb"}),
         *objects_of(objects),
-        "    zones = {",
+        *activities(make_gather.journal(zones, lambda name: table(folder, name, RETAIL))),
+        "    regions = {",
     ]
-    for m, items in sorted(grows.items()):
+    for m in sorted(grows.keys() - located):
+        wide, high = zones.size(m)
+        ids = ", ".join(map(str, sorted(grows[m])))
+        out.append(f"        [{m}] = {{ wide = {round(wide)}, high = {round(high)}, grows = {{ {ids} }} }},")
+    out.extend(["    },", "    zones = {"])
+    for m in sorted(located):
+        items = grows[m]
         wide, high = zones.size(m)
         out.append(f"        [{m}] = {{ -- {zones.name[m]}")
         out.append(f"            wide = {round(wide)}, high = {round(high)},")
         out.append("            grows = { " + ", ".join(map(str, sorted(items))) + " },")
+        for kind in ("ore", "herb"):
+            spots = points.get((m, kind))
+            if not spots:
+                continue
+            ids = sorted({item for _, _, item in spots})
+            # FarmTrip.match scans south to north. Variants of one material have the same two qualities.
+            text = "".join(spot(u, v) + pack1(ids.index(item)) for u, v, item in sorted(spots, key=lambda p: -p[1]))
+            labels = ", ".join(quote(f"{i}:10+") for i in ids)
+            out.append(f"            {kind} = {quote(text)},")
+            out.append(f"            {kind}Kinds = {{ {labels} }},")
         out.append("        },")
     write("PlacesRetail.lua", out + ["    },", "}"])
     print("zones", len(grows), "objects", len(objects), "materials", len(kinds))
@@ -889,7 +1064,11 @@ def att_places(folder, zones):
             items = [int(i) for i in re.findall(r"^\s*(\d+)", gives[1], re.M)] if gives else []
             # The first thing on the list is what the vein is there for; a new one is not in our tables yet.
             main = next((i for i in items if i in known or i >= NEW), None)
-            if main not in prices or m[2].startswith(("Wilted", "Stunted")):
+            if int(m[1]) in (656160, 656161):
+                # The two starter plants list just one item on the same line.
+                single = re.search(r"gather\((\d+)\)", body)
+                main = int(single[1]) if single else None
+            if main not in prices or int(m[1]) in make_forever.CONTAINERS:
                 continue
             objects[int(m[1])] = main
             if main not in known:
@@ -931,11 +1110,13 @@ def sold(folder, build=FOREVER):
 def traders(folder, zones, players):
     items = sold(folder)
     people, *_ = make_merchants.merchants(folder, zones, att_maps(folder), items, side_of(folder), players, rows, columns_of, groups)
+    make_forever.confirm(folder, people)
     write_traders("TradersForever.lua", people, items, [
         "-- Which merchant of WoW Forever sells what, where he stands and what it costs.",
         "-- Written by tools/make_places.py from what players recorded for forever-db and ForeverDB.net (GPL-3.0), AllTheThings",
         "-- (MIT), CMaNGOS classic-db (GPL-3.0), VMaNGOS (GPL-2.0 or later) and the client's own item prices; see NOTICE.md.",
-        "-- tools/make_merchants.py says what counts as proof. What the player saw at a merchant stands before this list.",
+        "-- Stock checked against Polestar (GPL-3.0) and Efficient Games (https://efficient.games), adapted under CC BY 4.0",
+        "-- (https://creativecommons.org/licenses/by/4.0/). The player's own visit takes precedence.",
     ])
 
 
@@ -978,6 +1159,11 @@ def main():
     what, folder = sys.argv[1], pathlib.Path(sys.argv[2])
     if what == "fetch":
         fetch(folder)
+    elif what == "records":
+        make_forever.fetch(folder, get)
+        make_gather.fetch(folder, get)
+        for name in ("Spell", "SpellName"):
+            get(f"https://wago.tools/db2/{name}/csv?build={RETAIL}", folder / f"{name}-{RETAIL}.csv")
     elif what == "forever":
         players = make_seen.Seen(folder)
         traders(folder, forever(folder, players), players)

@@ -97,6 +97,39 @@ class PlaceTests(unittest.TestCase):
         assert(#T.places(2482,every(2770))==30)
         ''')
 
+    def test_questie_supplements_an_existing_loop_in_hyjal(self):
+        plan(READ + '''
+        learn('Herbalism',182,300)
+        local function total()
+            local way,wait=T.way(2482,'herb')
+            for _=1,200 do if not wait then break end run(0.05) way,wait=T.way(2482,'herb') end
+            local n=0 for _,p in ipairs(way) do n=n+p.n end return n
+        end
+        local before=total()
+        questie({objects={[566788]={[616]={{2,2},{2,2},{5,5},{8,8}}},[657410]={[616]={{9,9}}}}}) read()
+        assert(#theirs(2482)==3 and total()==before+3,'three extra places on the loop')
+        assert(P.first(2482,'herb')[248823]>0 and not P.zone(2482).up[248823])
+        F.UI.optionSet('farmAddons',false) run(1)
+        assert(total()==before and not P.first(2482,'herb')[248823])
+        ''')
+
+    def test_hyjal_loop_obeys_the_skill_filter_before_and_after_a_skill_up(self):
+        plan(READ + '''
+        learn('Herbalism',182,280)
+        questie({objects={[566788]={[616]={{2,2},{5,5},{8,8}}}}}) read()
+        local function check()
+            local way,wait=T.way(2482,'herb')
+            for _=1,200 do if not wait then break end run(0.05) way,wait=T.way(2482,'herb') end
+            local n=0 for _,p in ipairs(way) do n=n+p.n end
+            local shown=T.tally(2482,function(id,need) return P.group(id)=='herb' and N.can(id,need) end)
+            assert(n==shown,n..' on loop vs '..shown..' on map')
+            return n
+        end
+        local before=check()
+        known[#known].rank=300 N.forgetSkills()
+        assert(check()>=before+5)
+        ''')
+
     def test_an_addon_that_changed_is_left_alone(self):
         plan(READ + '''
         mate(MATE) GatherMate2.GetNodesForZone=nil

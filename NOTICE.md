@@ -41,6 +41,22 @@ the runtime files are in `ForeverFlip/`.
   [AllTheThings](https://github.com/ATTWoWAddon/AllTheThings) (Copyright (c) 2026 AllTheThings WoW Addon, under the
   MIT terms printed below). Sizes of zones, flight points and names come from the
   game's own tables, read through [wago.tools](https://wago.tools/db2).
+- Data from [Efficient Games](https://efficient.games), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+  The [EG Link records for WoW Forever](https://github.com/JIVESCORP/eg-link-output-wowf/tree/047c5fb4abc02137e358b51b2865c0157aef1915)
+  were filtered, matched to maps and skills, and combined with the sources above. Farm uses merged positions,
+  estimates of cloth drops and herb yields, examples of catches and hides, median flight times and checks on merchants' stock.
+- Data from the [WoW Forever Community Data Pack v43](https://wowaddons.gg/data) by WowAddons and its contributors,
+  copyright (c) 2026 Solar Beam Studio and the Petit Oeil community contributors, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+  Forever Flip filters positions by profession and object, combines nearby reports with EG Link and compares limited stock with other records.
+- Fishing hints use the [Polestar Recorder catch clusters](https://github.com/Polestar-Guides/polestar/blob/faf271e1798a8e984bcf1983a5a5deb93d971d59/tools/lib/professions/gathering/fishing-waters.json)
+  under the Polestar licence below. Only recorded catches are used. Coordinates in the older map frame need a matching EG Link observation.
+- Both `Data/PlacesForever.lua` and `Data/PlacesRetail.lua` include gathering reports from
+  [VoidLayer by Vede](https://github.com/bughatti/voidlayer/blob/4800490e7a71041f3f703223737afb512396aa10/Gather/Seed.lua),
+  under [GPL-3.0](https://github.com/bughatti/voidlayer/blob/4800490e7a71041f3f703223737afb512396aa10/LICENSE).
+  Forever Flip filters the two lists separately, matches the names to materials and combines nearby reports.
+  Retail fishing areas, water types and beast lure items come from the client's Spell, SpellName and ItemSparse tables via wago.tools.
+- Additional checks on existing merchant and item pairs use [Polestar's recorded data](https://github.com/Polestar-Guides/polestar/blob/faf271e1798a8e984bcf1983a5a5deb93d971d59/data/codex/recorded.json).
+  Copyright (c) 2026 The Polestar authors. Licensed under [GPL-3.0](https://github.com/Polestar-Guides/polestar/blob/faf271e1798a8e984bcf1983a5a5deb93d971d59/LICENSE).
 - `Data/WalkForever.lua` is made by `tools/walk` from the terrain, water, buildings and rocks of an installed WoW Forever client, the stops of its ships in `TaxiPathNode`, and creatures' places of CMaNGOS Classic
   as proof of which ground is used. It says which squares can be walked and how high they are. No model, picture or other file of the game is in it.
 - Places and merchants of GatherMate2, GatherLite and Questie are read from those addons while they are installed.

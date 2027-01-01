@@ -17,6 +17,17 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
   together, and the line under the table says how many of each. It opens anywhere,
   so you can look before you ride out. It stands right under Deals in the menu and is marked **NEW**, because much of it has not been tested in the game yet and mistakes are possible; its
   tooltip says so. Classic 3.5 has it in the auction window and in a small window of its own, and Simple has a Farm tab.
+- **Farm learns from time spent in the zone.** Riding there, pauses and visits to merchants no longer lower the hourly estimate. An empty loop counts.
+  The hint shows how many stops paid off and how much other players looking for the same goods changed the estimate. On Retail, Where to go uses the time you chose
+  and a vein's tooltip prices each quality separately.
+- **Gather gives examples for Fishing and Skinning in your current zone.** On WoW Forever you can see catches and hides other players found. On Retail the tips draw on the fishing journal and name the local beast lure.
+  On Forever, some hints also tell you where to fish or which creature to look for. A run measures what you bring back. These runs stay on your computer.
+- **The map distinguishes a nearby sighting from a recorded find in WoW Forever.** On Mount Hyjal, you can see where to start looking for Marefoil until Farm learns a spot.
+- **Retail waits for three separate stops before estimating a new loop.** Farm recognises ore and herbs in older zones, including materials with three qualities.
+  Herbs you plant count towards your loot and stay off the wild gathering map.
+- **Farm shows how long you waited for a merchant to have an item again.** The figure appears after three recorded returns in one session. Your visits cannot tell when the next delivery will arrive.
+- **Your first estimate can use recent runs from three or more players.** WoW Forever and each Retail region have separate figures. Your own hour replaces the estimate.
+  Sending your weekly totals through Sync takes a separate choice because the upload is public.
 - **A run shows the way.** Start one, and a card on the screen points to the next stop and says what your loot is worth and how much gold an hour that is. The loop fits your time and
   passes as many places as it can, because a vein comes back somewhere else in the zone. A run survives `/reload` and waits, paused, when you leave the game. The card opens in the lower
   right corner, and once you drag it somewhere it stays there.
@@ -32,6 +43,13 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
   next climb, cave entrance or ship on it is marked and named.
 - **Your own find corrects a spot on the list.** The spots other players recorded are where they stood, to a tenth of a percent of the map, so a dot can be a dozen yards from the vein. Once you
   gather there, the dot and the arrow use the place where you stood.
+- **Point at a dot to see which materials players found nearby in WoW Forever.** The tooltip marks those known only from Classic and gives the date of the list.
+  A rich thorium vein keeps its skill of 275 after you mine it. A find already on the list counts once, even when Sync brings it back.
+- **WoW Forever has four more cloth routes.** Look for linen on Zephras Isle, silk and mageweave in the Riverglades and runecloth on Mount Hyjal.
+  The map shows the enemies' levels and how many solo kills went into the estimate.
+- **The loop takes in places your other addons know.** On Mount Hyjal, Heavy Thorium needs Mining 300 and Demonsage and Marefoil need Herbalism 300.
+  With only one or two stops the map tells you how many more you need. A loop takes three.
+- **Farm uses players' flight times for 156 directions in WoW Forever.** Your own flight replaces the estimate for that direction. The way back can take longer.
 - **Farm has a map with every known place, and you can draw your own route on it.** Left click goes into a zone and right click goes back out, as on the game's own map. Click the places
   you want in the order you want to ride them, in one zone or across several, and **Start run** follows that route. **Only what I can gather** shows or hides what your skill is not
   enough for. Every **Map** button of Farm and of the card leads to this page. Ore is blue and herbs are pink, with a dark rim, because on the brown and green maps of the game softer colours
@@ -45,14 +63,13 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
   back to it.
 - **Delete run takes a run off Run or My runs.** That is for one started by mistake or one that brought nothing. **Undo** beside it brings the run back, one under way with its loot.
 - **Places of ore and herbs on the world map and the minimap.** The map on M shows every place, the loop of your run and the way to the next stop. A button in its upper right corner hides and shows all
-  of it, and a right click there chooses between ore, herbs and the run alone. The minimap shows your run until you choose more. The zones of WoW Forever come with the addon, and 1,824 of the places
-  are ones its players met and no older list had, 592 of them in Mount Hyjal, Zephras Isle, the Riverglades and Shen'dralas. On Retail it learns every vein and plant you gather. Two players who found
-  the same place share it with everyone through Sync.
+  of it, and a right click there chooses between ore, herbs and the run alone. The minimap shows your run until you choose more. On WoW Forever, players have recorded at least one material near 7,756 of 18,028 places.
+  Retail starts with 436 places on 12 maps, including Atal’Aman and Slayer’s Rise. **Reported in Retail** marks them on the map. Your finds refine the list, and Sync can add places two players have found.
 - **Places from GatherMate2, GatherLite and Questie are used when you have them.** Farm adds the ones it does not have itself, so Questie brings more ore and herbs of Mount Hyjal and Zephras
   Isle, and merchants new in WoW Forever. Nothing of theirs is saved or sent, and Farm works the same without them. The switch is in Settings, Farm.
-- **WoW Forever and Retail each have a list of merchants of their own.** On WoW Forever it is 907 merchants, and 9,770 of their 11,870 goods were recorded by its players in the merchant's window. On Retail it is
+- **WoW Forever and Retail each have a list of merchants of their own.** On WoW Forever it is 907 merchants, and players' records back 11,193 of the 11,870 offers. On Retail it is
   428 merchants from AllTheThings, each compared with a second database, and one whom the two put in different places is left out. **In stock** now also means that other players saw it and he never
-  runs out of it, **maybe there** that he has only a few at a time, and **not seen** that nobody has recorded it. Only what is in stock counts. What you see at a merchant yourself stands before the
+  runs out of it, **maybe there** that he has only a few at a time, and **not seen** that the records are missing or disagree. Only what is in stock counts. What you see at a merchant yourself stands before the
   list, also when it has sold out. Farm also says when the best merchant is one who walks a long way.
 - **The loop leaves out veins you cannot mine yet.** A rich vein of thorium needs Mining 275 and a small one 245. With 250 the map, the loop and the gold an hour count only the small
   ones, and a zone with rich veins alone waits until you have the skill.
@@ -134,8 +151,8 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ### Development
 
-- `tools/make_places.py` writes the lists of places and merchants from CMaNGOS classic-db, VMaNGOS, AllTheThings and players' recordings, with the loops worked out beforehand by the addon's own
-  `FarmRoute.lua`. `tools/make_seen.py` reads the recordings, `tools/make_merchants.py` decides which merchant of WoW Forever counts as proved and `tools/make_retail.py` which one of Retail.
+- `tools/make_places.py` writes the lists of places and merchants from CMaNGOS classic-db, VMaNGOS, AllTheThings and players' recordings, with WoW Forever loops worked out beforehand by the addon's own
+  `FarmRoute.lua`. `tools/make_gather.py` reads VoidLayer reports and the profession data for each game. `tools/make_seen.py` reads the recordings, `tools/make_forever.py` checks EG Link and Polestar, `tools/make_merchants.py` decides which merchant of WoW Forever counts as proved and `tools/make_retail.py` which one of Retail.
   `tools/make_prices.py` works out what clothes and weapons cost, because the price in Retail's item table is the one from before the levels were pressed together. `Modules/FarmAddons.lua` reads the other addons in slices, 88 ms in all for Questie's list.
   Working out what to farm takes some 45 ms on a made-up house with 1,197 histories, so it is done in slices between frames and the page shows the last answer meanwhile. Each frame gives it at least
   1 ms while somebody waits for the first list, because a full scan used to take the whole share: the list came after 37 seconds at 60 frames a second and now comes after 0.07.

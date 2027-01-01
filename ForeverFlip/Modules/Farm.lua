@@ -112,9 +112,11 @@ local function readGroups()
     for name, list in pairs({ ore = static.oreItems, herb = static.herbItems, cloth = static.clothItems }) do
         for _, id in ipairs(list) do
             out[id] = name
-            local better = static.second and static.second[id]
-            if better then
-                out[better] = name
+            for _, rank in ipairs({ "second", "third" }) do
+                local quality = static[rank] and static[rank][id]
+                if quality then
+                    out[quality] = name
+                end
             end
         end
     end
@@ -138,8 +140,11 @@ local plain
 function Farm.plain(id)
     if not plain then
         plain = {}
-        for first, second in pairs(F.Static.places and F.Static.places.second or {}) do
-            plain[second] = first
+        local static = F.Static.places or {}
+        for _, rank in ipairs({ "second", "third" }) do
+            for first, quality in pairs(static[rank] or {}) do
+                plain[first], plain[quality] = first, first
+            end
         end
     end
     local first = plain[id] or learned(id)
@@ -241,7 +246,7 @@ Farm.WAIT = 1 -- what has no source waits this long: the game may tell of a craf
 Farm.AFTER = 2 -- a trade or a letter still fills the bags this long after its window closed
 
 local windows, quietUntil = {}, 0
-local seen, seenAt = {}, 0 -- the last loot window: item -> how
+local seen, planted, seenAt = {}, {}, 0 -- the last loot window: item -> how
 local waiting = {}
 local made, questAt, wornAt, handleAt = {}, -100, -100, -100
 
@@ -324,10 +329,17 @@ end
 
 -- What a vein or plant is there for: by its number, else the first ore or herb it holds.
 local function materialOf(object, items)
-    local static = F.Static.places and F.Static.places.objects or {}
+    local places = F.Static.places
+    if object and places and places.containers and places.containers[object] then
+        return nil
+    end
+    if object and places and places.planted and places.planted[object] then
+        return places.planted[object]
+    end
+    local static = places and places.objects or {}
     local known = object and (static[object] or Farm.saved().objects[object])
     if known then
-        return known
+        return Farm.plain(known)
     elseif object and chest(items) then
         return nil
     end
@@ -352,7 +364,7 @@ function Farm.onLoot()
     end
     windows = {} -- nobody loots with a merchant or a letter open: a closing the game did not tell of ends here
     if now - seenAt > Farm.LOOT_SECONDS then
-        seen = {}
+        seen, planted = {}, {}
     end
     seenAt = now
     Farm.lootAt = now
@@ -369,7 +381,7 @@ function Farm.onLoot()
         end
     end
     local handled = now - handleAt < 8 or F.Disenchant.casting ~= nil
-    local fishing = IsFishingLoot and IsFishingLoot() == true
+    local fishing = C.fishingLoot()
     for _, object in pairs(objects) do
         object.material = not fishing and materialOf(object.number, object) or nil
         if object.material then
@@ -378,6 +390,13 @@ function Farm.onLoot()
     end
     for id, source in pairs(from) do
         local group = Farm.group(id)
+        -- The client classifies new expansion leathers even before our list knows them.
+        if not group and source.kind == "Creature" and not handled and not fishing then
+            local class, sub = C.itemClass(id)
+            if not C.secret(class) and not C.secret(sub) and class == TRADE and sub == 6 then
+                Farm.saved().kinds[id], group = "skin", "skin"
+            end
+        end
         local how
         if handled then
             how = false
@@ -399,6 +418,8 @@ function Farm.onLoot()
         else
             how = "e"
         end
+        local plants = F.Static.places and F.Static.places.planted
+        planted[id] = how == "h" and source.kind == "GameObject" and plants and plants[source.object] or nil
         seen[id] = how
     end
 end
@@ -406,6 +427,11 @@ end
 -- A vein or plant was opened: its place is worth remembering, and its name and number too.
 local lastPlace
 function Farm.gathered(object, material, now)
+    local places = F.Static.places
+    if object and places and places.planted and places.planted[object] then
+        reached = nil
+        return
+    end
     local s = Farm.saved()
     if object and not (F.Static.places and F.Static.places.objects[object]) then
         s.objects[object] = material
@@ -496,7 +522,7 @@ function Farm.onBags()
             local id = Farm.keyID(key)
             local how = now - seenAt <= Farm.LOOT_SECONDS and seen[id]
             if how then
-                Farm.add(key, count, how)
+                Farm.add(key, count, how, planted[id])
             elseif how == nil or now - seenAt > Farm.LOOT_SECONDS then
                 waiting[#waiting + 1] = { key = key, id = id, count = count, at = now }
                 Farm.wake()
@@ -519,7 +545,7 @@ local function settle(now, all)
         elseif handleAt > w.at - 8 and handleAt < w.at + 2 then
             F.Log.devTrace("farm.bags", "%s x%d came out of another item", w.key, w.count)
         else
-            Farm.add(w.key, w.count, math.abs(questAt - w.at) < 3 and "q" or seen[w.id] or "o")
+            Farm.add(w.key, w.count, math.abs(questAt - w.at) < 3 and "q" or seen[w.id] or "o", planted[w.id])
         end
     end
     waiting = left
@@ -573,25 +599,104 @@ function Farm.saveDay()
     end
 end
 
+-- A catch or hide tells us the zone, never the position of a school or a beast.
+local activity = { s = "skin", f = "fish" }
+local observed, observedDay
+function Farm.personal(what)
+    return what == "fish" or what == "skin"
+end
+
+-- Recorded examples or entries in this client's profession journal. Never count them as the player's loot.
+function Farm.examples(map)
+    local places = F.Static.places
+    return places and places.activities and places.activities[map]
+end
+
+local function observe(list, map, how)
+    if type(map) == "number" and activity[how] then
+        list[map] = list[map] or {}
+        if not list[map][activity[how]] then
+            list[map][activity[how]] = true
+            return true
+        end
+    end
+end
+
+-- Read the existing loot log once a day. New catches update the index as they arrive.
+function Farm.observed(rest)
+    local now = dayNow()
+    if now.n ~= observedDay then
+        observed, observedDay = {}, now.n
+        local function take(how, _, map, key)
+            if activity[how] and key:sub(1, 2) ~= "v:" and Farm.keyID(key) then
+                observe(observed, map, how)
+            end
+        end
+        for line in pairs(now.list) do
+            local how, map, key = line:match("^([sf]),(%d+),(.+)$")
+            if map then
+                take(how, nil, tonumber(map), key)
+            end
+        end
+        for day, text in pairs(Farm.saved().loot) do
+            if type(day) == "number" and day > now.n - Farm.DAYS and day < now.n then
+                if type(text) == "string" and text:find("[sf]%d+,") then
+                    eachLine(text, take)
+                end
+                if rest then
+                    rest()
+                end
+            end
+        end
+    end
+    return observed
+end
+
+-- The trip clock includes the ride there. Only time and loot on site teach a zone.
+function Farm.onSite(run)
+    return run
+        and run.map
+        and run.map == Farm.here.map
+        and not Farm.here.dungeon
+        and not run.paused
+        and not F.FarmTrip.detour()
+end
+
 -- One thing looted: into the day, into the run or the dungeon visit under way.
-function Farm.add(key, count, how)
+function Farm.add(key, count, how, temporary)
     local day = dayNow()
     local line = how .. "," .. placeNow() .. "," .. key
     day.list[line] = (day.list[line] or 0) + count
     Farm.version = (Farm.version or 0) + 1
+    local id = key ~= "coin" and Farm.keyID(key)
+    local marketable = id and key:sub(1, 2) ~= "v:"
+    if marketable and activity[how] and (not observed or observe(observed, Farm.here.map, how)) then
+        Farm.rateVersion = Farm.rateVersion + 1
+    end
     local job = Farm.job()
     if job then
         job.loot[key] = (job.loot[key] or 0) + count
         job.lootAt = job.secs
-        local id = key ~= "coin" and Farm.keyID(key)
-        if job.what and id and Farm.group(id) and (how == "m" or how == "h" or how == "e" or how == "s") then
-            job.got[id] = (job.got[id] or 0) + count
-        end
         if job.paused == "idle" then
             Farm.resume()
         end
+        local active = job.what and Farm.onSite(job)
+        local personal = Farm.personal(job.what)
+        if job.what and (temporary or not active or personal and activity[how] ~= job.what) then
+            -- The trip total still includes bycatch and travel. The hourly figure does not.
+            job.extra = job.extra or {}
+            job.extra[key] = (job.extra[key] or 0) + count
+        elseif
+            active
+            and marketable
+            and (personal or Farm.group(id) and (how == "m" or how == "h" or how == "e" or how == "s"))
+        then
+            job.got[id] = (job.got[id] or 0) + count
+        elseif active and key == "coin" then
+            job.earned = (job.earned or 0) + count
+        end
         -- Enemies have no places of their own to be found at: the loot itself says that the stop had one.
-        if id and (how == "e" or how == "s") and Farm.run() == job and Farm.takes(job.what, id) then
+        if active and not personal and id and (how == "e" or how == "s") and Farm.takes(job.what, id) then
             F.FarmTrip.hit()
         end
     end
@@ -790,10 +895,10 @@ function Farm.worth(key, qty, held)
     return each * sells + q.vendor * (qty - sells), sells, q.perDay ~= nil
 end
 
-function Farm.total(loot)
+function Farm.total(loot, exclude)
     local sum = 0
     for key, qty in pairs(loot) do
-        local money, _, counts = Farm.worth(key, qty)
+        local money, _, counts = Farm.worth(key, qty - (exclude and exclude[key] or 0))
         sum = sum + (counts and money or 0)
     end
     return sum
@@ -801,6 +906,8 @@ end
 
 -- Rates
 -- What the player brings from a material in a zone: { secs, stops, found, got = { item = units } }.
+Farm.rateVersion = 0
+Farm.STALE = 8 * 604800 -- start fresh after eight weeks without a run for this target
 Farm.LEARN = 3600 -- seconds of own farming until the first figure is gone
 Farm.KEEP = 6 * 3600 -- older farming fades past these, so a change shows
 -- Silver, gold, truesilver and Black Lotus come up in place of another vein or plant now and then: something the
@@ -811,12 +918,16 @@ Farm.CLOTH = { [2589] = 0.28, [2592] = 0.18, [4306] = 0.28, [4338] = 0.23, [1404
 
 function Farm.rateOf(map, what, make)
     local rates = Farm.saved().rates
+    local r = type(rates[map]) == "table" and rates[map][what]
+    if type(r) == "table" and (not r.at or type(r.at) == "number" and clock() - r.at < Farm.STALE) then
+        return r
+    end
+    -- Reading the plan does not erase old records or change the history of finished runs.
     if make then
         rates[map] = type(rates[map]) == "table" and rates[map] or {}
-        rates[map][what] = rates[map][what] or { secs = 0, stops = 0, found = 0, got = {} }
+        rates[map][what] = { secs = 0, stops = 0, found = 0, got = {} }
+        return rates[map][what]
     end
-    local r = type(rates[map]) == "table" and rates[map][what]
-    return type(r) == "table" and r or nil
 end
 
 function Farm.minutes(map, what)
@@ -825,7 +936,8 @@ function Farm.minutes(map, what)
 end
 
 function Farm.zone(map)
-    return F.Static.places and F.Static.places.zones[map] or nil
+    local places = F.Static.places
+    return places and (places.zones[map] or places.regions and places.regions[map]) or nil
 end
 
 -- Whether a kind of farming takes this material: "ore", "herb", "both", or one item.
@@ -834,7 +946,7 @@ function Farm.takes(what, id)
     if what == "both" then
         return group == "ore" or group == "herb"
     end
-    return what == id or what == group
+    return what == id or what == group or type(what) == "number" and Farm.plain(id) == what
 end
 
 -- Which ore and herbs a zone has, whether their places are known or not.
@@ -852,7 +964,12 @@ function Farm.grows(map)
         out[id] = true
     end
     -- A zone without one place in the list, as the new ones of WoW Forever.
-    for id in pairs(not (zone and (zone.ore or zone.herb)) and F.FarmAddons and F.FarmAddons.tally(map) or {}) do
+    for id in
+        pairs(
+            (F.AH.isRetail() or not (zone and (zone.ore or zone.herb))) and F.FarmAddons and F.FarmAddons.tally(map)
+                or {}
+        )
+    do
         out[id] = true
     end
     return out
@@ -862,6 +979,9 @@ end
 -- is more likely to beat it than to fall short of it. `can(id)` leaves out what the character cannot gather.
 function Farm.first(map, what, can)
     local zone, out = Farm.zone(map), {}
+    if Farm.personal(what) then
+        return out
+    end
     if type(what) == "number" and Farm.group(what) == "cloth" then
         local c = zone and zone.cloth and zone.cloth[what]
         if c then
@@ -869,31 +989,39 @@ function Farm.first(map, what, can)
         end
         return out
     end
-    local list, count = {}, 0
-    for id in pairs(Farm.grows(map)) do
-        if Farm.takes(what, id) and not Farm.RARE[id] and (not can or can(id)) then
-            list[#list + 1], count = id, count + 1
-        end
-    end
     if F.AH.isRetail() then
-        -- One vein or plant a minute, two pieces each.
-        for _, id in ipairs(list) do
+        local located = F.FarmTrip.routeMaterials(map, what, can)
+        local count = 0
+        for _ in pairs(located) do
+            count = count + 1
+        end
+        for id in pairs(located) do
             out[id] = 120 / count
         end
         return out
     end
-    -- As many veins as the zone keeps up at a time, six at most: each comes back twice an hour and gives two
-    -- pieces of ore or one herb. Where the places are not known it counts with three.
-    local up, all = {}, 0
-    for _, id in ipairs(list) do
-        up[id] = zone and zone.up and zone.up[id] and zone.up[id] * F.FarmTrip.open(map, id) or nil
-        all = all + (up[id] or 0)
+    local list = {}
+    for id in pairs(Farm.grows(map)) do
+        if Farm.takes(what, id) and not Farm.RARE[id] and (not can or can(id)) then
+            list[#list + 1] = id
+        end
     end
-    local most = all > 0 and min(6, all) or 3
+    -- Up to six places, twice an hour. A material located only by another addon or by a player
+    -- gets one share in a mixed loop. The number of map pins says nothing about how many are up.
+    local up, all = {}, 0
+    local yields = F.Static.places and F.Static.places.herbYield or {}
     for _, id in ipairs(list) do
-        local share = all > 0 and (up[id] or 0) / all or 1 / count
-        if share > 0 then
-            out[id] = most * share * 2 * (Farm.group(id) == "herb" and 1 or 2)
+        local n = zone and zone.up and zone.up[id]
+        if not n and (F.FarmAddons.tally(map)[id] or F.FarmTrip.foundIn(map)[id]) then
+            n = 1
+        end
+        up[id] = n and n * F.FarmTrip.open(map, id) or 0
+        all = all + up[id]
+    end
+    for _, id in ipairs(list) do
+        if up[id] > 0 then
+            local amount = Farm.group(id) == "herb" and (yields[id] or 1) or 2
+            out[id] = min(6, all) * up[id] / all * 2 * amount
         end
     end
     return out
@@ -903,8 +1031,22 @@ end
 -- One short run is mostly luck, so the first figure gives way to the own one minute by minute.
 function Farm.rate(map, what, can)
     local r, first = Farm.rateOf(map, what), Farm.first(map, what, can)
+    -- Each shared rate already includes the time spent at empty stops. Blend it only into
+    -- the starting figure, never into a full hour of the player's own measurements.
+    local sample = (not r or (r.secs or 0) < Farm.LEARN) and F.FarmShare.sample(map, what) or nil
+    if sample then
+        local weight = next(first) and 0.5 or 1
+        for id, qty in pairs(first) do
+            first[id] = qty * (1 - weight)
+        end
+        for id, qty in pairs(sample.rate) do
+            if not can or can(id) then
+                first[id] = (first[id] or 0) + qty * weight
+            end
+        end
+    end
     if not r or (r.secs or 0) < 1 then
-        return first, 0, 0
+        return first, 0, 0, sample
     end
     local part = next(first) and min(1, r.secs / Farm.LEARN) or 1
     local out = {}
@@ -914,7 +1056,7 @@ function Farm.rate(map, what, can)
     for id, qty in pairs(first) do
         out[id] = (out[id] or 0) + qty * (1 - part)
     end
-    return out, Farm.minutes(map, what), (r.coin or 0) / r.secs * 3600 * part
+    return out, Farm.minutes(map, what), (r.coin or 0) / r.secs * 3600 * part, sample
 end
 
 -- The material a kind of farming is about: the one it brings the most of.
@@ -930,7 +1072,11 @@ function Farm.main(rate)
 end
 
 local function learn(run)
-    if not (run.map and run.what) or (run.farmed or 0) < 60 then
+    if not (run.map and run.what) or run.what == "shop" or (run.farmed or 0) < 60 then
+        return
+    end
+    -- Waiting in the zone without visiting a stop or gathering anything is not an empty loop.
+    if (run.stops or 0) == 0 and not next(run.got) then
         return
     end
     -- A route over a border brings the mix of two zones, which is the rate of neither.
@@ -953,9 +1099,11 @@ local function learn(run)
     for id, qty in pairs(run.got) do
         r.got[id] = (r.got[id] or 0) + qty
     end
-    if Farm.group(run.what) == "cloth" then
-        r.coin = (r.coin or 0) + (run.loot.coin or 0)
+    if run.what == "cloth" or Farm.group(run.what) == "cloth" then
+        r.coin = (r.coin or 0) + (run.earned or 0)
     end
+    Farm.rateVersion = Farm.rateVersion + 1
+    F.FarmShare.onFinish(run)
     local after, now = Farm.rate(run.map, run.what, F.FarmPlan and F.FarmPlan.can)
     local main = Farm.main(run.got) or Farm.main(after)
     return main
@@ -1212,9 +1360,9 @@ function Farm.worthNow(run)
     end
     local worth = Farm.total(run.loot) - (run.repairs or 0)
     local from = run.log[1]
-    local secs, money = run.farmed, worth
+    local secs, money = run.farmed, run.extra and Farm.total(run.loot, run.extra) - (run.repairs or 0) or worth
     if from and #run.log > Farm.LAST then
-        secs, money = run.farmed - from[1], worth - from[2]
+        secs, money = run.farmed - from[1], money - from[2]
     end
     return worth, secs >= 60 and max(0, money) / secs * 3600 or nil
 end
@@ -1228,7 +1376,7 @@ function Farm.stop(found)
     run.stops, run.found = run.stops + 1, run.found + (found and 1 or 0)
     run.empty = found and 0 or run.empty + 1
     run.marks = (run.marks .. (found and "1" or "0")):sub(-Farm.LAST)
-    run.log[#run.log + 1] = { floor(run.farmed), floor(Farm.total(run.loot)) }
+    run.log[#run.log + 1] = { floor(run.farmed), floor(Farm.total(run.loot, run.extra)) }
     while #run.log > Farm.LAST + 1 do
         table.remove(run.log, 1)
     end
@@ -1283,7 +1431,7 @@ local function keep(job, auto)
         local worth, _, counts = Farm.worth(key, qty)
         list[#list + 1] = { key = key, qty = qty, worth = counts and worth or 0 }
     end
-    if #list == 0 then
+    if #list == 0 and (auto or not job.what or (job.stops or 0) == 0 or job.farmed < 60) then
         return nil
     end
     table.sort(list, function(a, b)
@@ -1597,12 +1745,15 @@ function Farm.step(now)
         return
     end
     run.secs = run.secs + passed
-    if F.FarmTrip.detour() then
-        run.lootAt = run.secs -- the way to a merchant brings no loot and is no idling
+    if not Farm.onSite(run) then
+        run.lootAt = run.secs -- travel and errands are not idling
     else
         run.farmed = run.farmed + passed
-        F.FarmShare.spent(run.map, passed)
+        if not Farm.personal(run.what) then
+            F.FarmShare.spent(run.map, passed)
+        end
     end
+    F.FarmShare.location(run)
     F.FarmTrip.step(run, now)
     if C.away() then
         Farm.pause("away")

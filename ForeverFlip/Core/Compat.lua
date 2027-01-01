@@ -1893,6 +1893,11 @@ function C.mapClosed()
     return kind ~= nil and told(ask, kind) == true
 end
 
+-- The flag can be missing or restricted on a loot event.
+function C.fishingLoot()
+    return told(IsFishingLoot) == true
+end
+
 -- What a loot slot comes from: the kind the game writes in the GUID
 -- ("GameObject", "Creature", "Item") and the number of that object or enemy. The function is in both
 -- clients and in no documentation.

@@ -313,11 +313,13 @@ function M.join(places, near)
     return out
 end
 
--- Adds a material to a list once. Of a rich vein beside a plain one the lower skill counts.
+-- Keep both skills when small and rich veins share a dot. One recording nearby is enough for that kind.
 local function addOnce(items, item)
     for i, old in ipairs(items) do
-        if old.id == item.id then
-            items[i] = (item.need or 0) < (old.need or 0) and item or old
+        if old.id == item.id and old.need == item.need then
+            if item.seen or item.nearby and not old.seen or old.seen == nil then
+                items[i] = item
+            end
             return
         end
     end

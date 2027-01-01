@@ -32,7 +32,7 @@ function P.time()
 end
 
 -- What the character can do
-local LINES = { herb = 182, ore = 186, stone = 186, skin = 393 }
+local LINES = { herb = 182, ore = 186, stone = 186, skin = 393, fish = 356 }
 local NAMES = { herb = "Herbalism", ore = "Mining", stone = "Mining", skin = "Skinning" }
 
 -- Whether the character can gather a material; if not, what it needs ("Mining 175") and the skill still missing.
@@ -57,6 +57,11 @@ function P.forgetSkills()
     P.skills = P.skills + 1
 end
 
+function P.skillText(id, need)
+    local guessed = F.Static.places and F.Static.places.guessed
+    return guessed and guessed[Farm.plain(id)] and "~" .. need or tostring(need)
+end
+
 function P.can(id, more)
     local group = Farm.group(id)
     local line = LINES[group]
@@ -69,7 +74,7 @@ function P.can(id, more)
         return true
     end
     local name = L(NAMES[group])
-    return false, need > 1 and name .. " " .. need or name, rank and need - rank or nil
+    return false, need > 1 and name .. " " .. P.skillText(id, need) or name, rank and need - rank or nil
 end
 
 -- What the player needs for himself: units by item, from the shopping list, the stock targets and a levelling plan.
@@ -96,8 +101,11 @@ end
 
 -- Who else is there
 -- { n, t (the word of the Status column), cls: "quiet", "some", "busy" or "none" }.
-function P.crowd(map)
-    local n = type(map) == "number" and F.FarmShare and F.FarmShare.others(map) or nil
+function P.crowd(map, what)
+    if Farm.personal(what) then
+        return { t = L("your data"), cls = "none" }
+    end
+    local n = type(map) == "number" and F.FarmShare and F.FarmShare.others(map, what) or nil
     if not n then
         return { t = L("no data"), cls = "none" }
     elseif n == 0 then
@@ -115,9 +123,15 @@ function P.whatName(what, map)
     if type(what) == "number" then
         return Farm.nameOf(what)
     end
-    local word = L(
-        ({ ore = "Ore", herb = "Herbs", both = "Ore and herbs", cloth = "Cloth", shop = "Merchants" })[what] or "Loot"
-    )
+    local word = L(({
+        ore = "Ore",
+        herb = "Herbs",
+        both = "Ore and herbs",
+        cloth = "Cloth",
+        fish = "Fishing",
+        skin = "Skinning",
+        shop = "Merchants",
+    })[what] or "Loot")
     return map and F.AH.isRetail() and word .. ", " .. Farm.placeName(map) or word
 end
 
@@ -132,6 +146,9 @@ local function stamp()
         F.Engine.scope(),
         F.Engine.owner(),
         T.version,
+        Farm.rateVersion,
+        U.localDay(F.Engine.clock()),
+        floor(F.Engine.clock() / 604800),
         K.version,
         tostring(Farm.here.map),
         C.level() or 0,
@@ -225,7 +242,7 @@ local function kinds(map, ctx)
                 out[id] = true
             end
         end
-    elseif map == ctx.here or Farm.rateOf(map, "cloth") then
+    elseif map == ctx.here or Farm.rateOf(map, "cloth") or F.FarmShare.sample(map, "cloth") then
         out.cloth = true
     end
     -- A loop of all kinds is for who can gather all of them there: its stops do not say which is which.
@@ -239,9 +256,19 @@ local function kinds(map, ctx)
     if ore and herb and #can.ore > 0 and #can.herb > 0 then
         out.both = true
     end
+    local seen = Farm.observed()[map] or {}
+    local here = map == ctx.here and Farm.examples(map)
+    local fish = here and (here.fish or here.pools or here.water)
+    local skin = here and (here.skin or here.lure)
+    if seen.fish or Farm.rateOf(map, "fish") or fish and skillOf(LINES.fish) then
+        out.fish = true
+    end
+    if (skin or seen.skin or Farm.rateOf(map, "skin")) and skillOf(LINES.skin) then
+        out.skin = true
+    end
     for what, r in pairs(Farm.saved().rates[map] or {}) do
         local own = type(what) == "number" and not blocked[what] and (not Farm.RARE[what] or (r.got or {})[what])
-        if own or what == "cloth" then
+        if (own or what == "cloth") and Farm.rateOf(map, what) then
             out[what] = true
         end
     end
@@ -258,8 +285,12 @@ local function gather(ctx)
     for map in pairs(F.Static.places and F.Static.places.zones or {}) do
         maps[map] = true
     end
+    if Farm.examples(ctx.here) or Farm.zone(ctx.here) then
+        maps[ctx.here] = true
+    end
+    T.addMaps(maps)
     local saved = Farm.saved()
-    for _, list in ipairs({ saved.rates, saved.places, F.FarmAddons.maps() }) do
+    for _, list in ipairs({ saved.rates, saved.places, Farm.observed(ctx.rest), F.FarmAddons.maps() }) do
         for map in pairs(list) do
             maps[map] = true
         end
@@ -270,12 +301,13 @@ local function gather(ctx)
         local far = least and ctx.level < least - 2 and least or nil
         local out, blocked = kinds(map, ctx)
         for what in pairs(out) do
-            local rate, own, coin = Farm.rate(map, what, P.can)
+            local rate, own, coin, sample = Farm.rate(map, what, P.can)
             by[what] = by[what] or {}
             table.insert(by[what], {
                 map = map,
                 what = what,
                 rate = rate,
+                sample = sample,
                 own = own,
                 coin = coin,
                 way = way,
@@ -319,7 +351,7 @@ end
 
 local priced -- what the quotes at hand were read from
 local function start()
-    local now = { stamp = stamp(), house = F.Engine.scope() }
+    local now = { stamp = stamp(), house = F.Engine.scope(), rates = Farm.rateVersion }
     -- Prices kept from before a scan made this answer an old one that passed for new until the next change. Another
     -- zone or a merchant's stock changes no price, and reading them is half of the work.
     local from = F.Engine.prices .. "|" .. Farm.named
@@ -343,6 +375,7 @@ local function start()
             offers = offers,
             needs = P.needs(),
             stamp = now.stamp,
+            rates = now.rates,
             house = now.house,
         }
     end)
@@ -415,7 +448,7 @@ function P.answer()
         job.ahead = nil
     elseif base.stamp ~= stamp() then
         local age = F.Engine.uptime() - (base.at or 0)
-        if age >= P.FRESH or age < 0 then
+        if age >= P.FRESH or age < 0 or base.rates and base.rates ~= Farm.rateVersion then
             job = start()
         else
             -- Without this the page waited for its next slow redraw to show the prices of a scan that just ended.
@@ -447,21 +480,27 @@ function P.farmMinutes(entry, minutes)
     return max(0, minutes - entry.way / 60 - P.POST)
 end
 
+-- One report cannot change the forecast. This is a rough adjustment for overlapping
+-- goals in the channel, applied once to expected units before valuing them.
+function P.forecast(e, minutes)
+    local crowd = P.crowd(e.map, e.what)
+    local n = crowd.n or 0
+    crowd.cut = n >= 2 and min(0.6, n * 0.08) or 0
+    return minutes * (1 - crowd.cut), crowd
+end
+
 -- Of all zones with a material: the one that brings the most in the player's time, a crowded one only when the
 -- others are far behind.
 local function bestZone(list, minutes, ctx)
     local best, most
     for _, e in ipairs(list) do
-        local farm = P.farmMinutes(e, minutes)
+        local farm = P.forecast(e, P.farmMinutes(e, minutes))
         local value = glance(e.rate, farm, ctx) + (e.coin or 0) * farm / 60
         if minutes == 0 then
             value = value * 60 / (60 + e.way / 60)
         end
-        local crowd = P.crowd(e.map)
-        -- One player's word moves nothing. Among equals every player gets another order, so that the addon does not
-        -- send all of them to one place.
-        local others = (crowd.n or 0) >= 2 and crowd.n or 0
-        value = value * (1 - min(0.6, others * 0.08)) * (1 + 0.03 * share(e.map)) * (e.level and 0.01 or 1)
+        -- Spread otherwise equal choices across players.
+        value = value * (1 + 0.03 * share(e.map)) * (e.level and 0.01 or 1)
         if
             not best
             or value > most
@@ -490,8 +529,9 @@ function P.farmRow(e, farm, answer)
     local counts, stone = false, 0
     local needs = answer and answer.needs or {}
     local needed
+    local expected, crowd = P.forecast(e, farm)
     for id, hour in pairs(e.rate) do
-        local n = hour * farm / 60
+        local n = hour * expected / 60
         if n > 0 then
             units[id] = n
             local q = Farm.quoteID(id)
@@ -531,13 +571,12 @@ function P.farmRow(e, farm, answer)
     elseif craft and craft.gain > P.CRAFT then
         sub = sub .. " • " .. string.format(L("craft %s: +%d%%"), craft.name, U.percent(craft.gain))
     end
-    local crowd = P.crowd(e.map)
     local id = type(e.what) == "number" and e.what or parts[1] and parts[1].id
     local far = farm <= 0
     if far then
         sub = place .. " • " .. string.format(L("%s min away"), floor(e.way / 60 + 0.5))
     elseif not parts[1] then
-        sub = place .. " • " .. L("no figure before your first run")
+        sub = place .. " • " .. (e.own > 0 and L("no yield recorded") or L("no figure before your first run"))
     end
     return {
         id = "g:" .. e.map .. ":" .. e.what,
@@ -549,11 +588,11 @@ function P.farmRow(e, farm, answer)
         key = main and main.key,
         name = P.whatName(e.what, e.map),
         sub = sub,
-        qty = qty >= 0.05 and max(1, qty) or nil,
-        about = about(e.own),
+        qty = qty >= 0.05 and qty or nil,
+        about = crowd.cut > 0 and "~" or about(e.own),
         own = e.own,
         ask = qty > 0 and ask / qty or main and main.ask,
-        profit = parts[1] and sum + (e.coin or 0) * farm / 60 or nil,
+        profit = parts[1] and sum + (e.coin or 0) * expected / 60 or nil,
         day = perDay > 0 and perDay or nil,
         chance = main and main.ask and Farm.chance(main, units[main.id] or 1) or nil,
         status = e.level and { t = string.format(L("level %s+"), e.level), cls = "none" } or crowd,
@@ -678,6 +717,7 @@ local function once(name, make, more)
         tostring(F.db.settings.farmGold),
         F.db.settings.farmGold ~= false and F.Engine.wallet() or 0,
         F.FarmShare and F.FarmShare.version or 0,
+        F.FarmShare.on() and 1 or 0,
         floor(F.Engine.uptime() / 60),
         Farm.named,
         more or "",
@@ -698,8 +738,8 @@ function P.gatherRows()
         local rows, minutes = {}, P.time()
         for _, list in pairs(answer.by) do
             local group = {}
-            if F.AH.isRetail() then
-                -- Ore and herbs pay alike in every zone there, so each zone is a row of its own.
+            if F.AH.isRetail() or Farm.personal(list[1].what) then
+                -- Keep each zone visible when the player is still measuring its yield.
                 for i, e in ipairs(list) do
                     group[i] = e
                 end
@@ -1064,7 +1104,7 @@ function P.elsewhere(run)
     local least = max(0, hour or 0) / 2
     for _, r in ipairs(P.gatherRows() or {}) do
         local pays = (r.profit or 0) * 60 / (minutes > 0 and minutes or 60)
-        if r.map ~= run.map and not r.dim and pays > least and P.crowd(r.map).cls ~= "busy" then
+        if r.map ~= run.map and not r.dim and pays > least and P.crowd(r.map, r.what).cls ~= "busy" then
             return r
         end
     end
@@ -1090,8 +1130,9 @@ function P.zoneRows()
         local by, minutes, retail = {}, P.time(), F.AH.isRetail()
         for _, list in pairs(answer.by) do
             for _, e in ipairs(list) do
-                local farm = retail and 60 or P.farmMinutes(e, minutes)
-                local value = glance(e.rate, farm, answer.ctx) + (e.coin or 0) * farm / 60
+                local farm = P.farmMinutes(e, minutes)
+                local expected = P.forecast(e, farm)
+                local value = glance(e.rate, expected, answer.ctx) + (e.coin or 0) * expected / 60
                 local z = by[e.map] or { map = e.map, way = e.way, guess = e.guess, ship = e.ship, level = e.level }
                 by[e.map] = z
                 if value > (z.value or 0) then
@@ -1123,7 +1164,7 @@ function P.zoneRows()
                     words[#words + 1] = z.goods == 1 and L("1 good to buy")
                         or string.format(L("%s goods to buy"), z.goods)
                 end
-                local crowd = P.crowd(map)
+                local crowd = farm and farm.crowd or P.crowd(map)
                 out[#out + 1] = {
                     id = "z:" .. map,
                     kind = "zone",

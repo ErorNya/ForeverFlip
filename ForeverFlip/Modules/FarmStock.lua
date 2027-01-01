@@ -12,7 +12,7 @@ F.FarmStock = K
 local floor, min, max = math.floor, math.min, math.max
 
 K.version = 0
-K.WAIT = 6 * 3600 -- limited goods are back after this, until a merchant's own time is known
+K.WAIT = 6 * 3600
 K.KNOWN = 30 * 86400 -- goods without a limit count as there, or as not sold, this long after a visit
 K.DUST = 5 -- pieces to disenchant from one visit
 K.RARE = 0.1 -- sales a day under which nothing is worth the way
@@ -187,8 +187,7 @@ function K.always(item)
 end
 
 -- Shelves
--- "item,price,avail,most,at,gone,wait;" - `gone` when it was first seen sold out, `wait` the shortest time after
--- which it was back.
+-- "item,price,avail,most,at,gone,wait;"
 local shelves, EMPTY = {}, {}
 local FIELDS = "(%d+),([%d%.]+),(%-?%d+),(%d+),(%d+),(%d+),(%d+);"
 
@@ -268,17 +267,48 @@ local function binds(id)
 end
 
 local function soldOut(e, now)
-    if e.avail ~= 0 or (e.gone or 0) == 0 then
+    if e.avail ~= 0 or (e.gone or 0) == 0 or now < e.at or now - e.at > K.WAIT then
         e.gone = now
     end
     e.avail, e.at = 0, now
+end
+
+local function observe(e, avail, whole, now)
+    if e.at and (now < e.at or now - e.at > K.WAIT) or avail < 0 then
+        e.intervals, e.start, e.gone = nil, nil, 0
+    end
+    if avail == 0 then
+        soldOut(e, now)
+        if whole and not e.start then
+            e.start = now
+        end
+    else
+        local elapsed = e.start and now - e.start
+        if whole and e.avail == 0 and avail > 0 and elapsed and elapsed >= 60 and elapsed <= K.WAIT then
+            local times = e.intervals or {}
+            times[#times + 1] = elapsed
+            if #times > 7 then
+                table.remove(times, 1)
+            end
+            e.intervals = times
+        end
+        e.gone, e.start = 0, nil
+    end
+    if not whole then
+        e.start = nil
+    end
 end
 
 -- A merchant's open window tells what he has. Once all of it is there (`whole`) it also tells what he does not have:
 -- the game takes what has sold out off the window, so goods that run out are likely back and the rest he does not sell.
 -- `rows`: { { id, price (of one), avail (pieces, -1 without a limit) } }.
 function K.learn(npc, name, rows, whole, now)
-    if not npc or #rows == 0 and not whole then
+    if not npc then
+        return
+    end
+    if not whole and #rows == 0 then
+        local _, scope = house()
+        shelves[scope .. "/" .. npc] = nil
         return
     end
     now = now or F.Engine.clock()
@@ -287,6 +317,11 @@ function K.learn(npc, name, rows, whole, now)
         Farm.saved().npcs[npc] = map .. " " .. R.spot(x, y) .. " " .. name:gsub("[\n;]", " ")
     end
     local list, there = U.copy(K.shelf(npc)), {}
+    if not whole then
+        for _, e in pairs(list) do
+            e.start = nil
+        end
+    end
     local shown = {}
     for _, row in ipairs(rows) do
         there[row.id] = true
@@ -294,13 +329,7 @@ function K.learn(npc, name, rows, whole, now)
         local gain = not binds(row.id) and K.gain(row.id, row.price)
         if not binds(row.id) and (row.avail >= 0 or old or gain and gain >= K.least()) then
             local e = old or { most = 0, gone = 0, wait = 0 }
-            if row.avail == 0 then
-                soldOut(e, now)
-            elseif row.avail > 0 and old and old.avail == 0 and (e.gone or 0) > 0 then
-                local took = now - e.gone
-                e.wait = (e.wait or 0) > 0 and min(e.wait, took) or took
-                e.gone = 0
-            end
+            observe(e, row.avail, whole, now)
             e.price, e.avail, e.at = row.price, row.avail, now
             e.most = max(e.most or 0, row.avail)
             list[row.id] = e
@@ -317,10 +346,11 @@ function K.learn(npc, name, rows, whole, now)
         end
         for item, e in pairs(list) do
             if not there[item] and K.runsOut(npc, item, e) then
-                soldOut(e, now)
+                observe(e, 0, false, now)
                 shown[#shown + 1] = { item = item, avail = 0 }
             elseif not there[item] then
                 e.avail, e.at, e.gone = K.NONE, now, 0
+                e.start, e.intervals = nil, nil
             end
         end
     end
@@ -371,8 +401,18 @@ function K.state(npc, item, seller, now)
     if not e then
         return byList(seller)
     end
-    local info = { at = e.at, avail = e.avail, by = by, wait = own and (own.wait or 0) > 0 and own.wait or nil }
-    info.wait = info.wait or seller and seller.wait and max(3600, seller.wait) or K.WAIT
+    local info = { at = e.at, avail = e.avail, by = by }
+    local times = by == 0 and e.intervals
+    if times and #times >= 3 and e.avail == 0 and now >= e.at and now - e.at <= K.WAIT then
+        info.interval = F.Market.median(U.copy(times))
+        info.samples = #times
+    end
+    info.estimated = seller and (seller.wait or 0) > 0 or false
+    info.wait = info.estimated and seller.wait or K.WAIT
+    info.since = by == 0 and e.gone and e.gone > 0 and e.gone <= e.at and e.gone or e.at
+    if e.avail == 0 and e.at >= info.since + info.wait then
+        info.estimated = false
+    end
     if by == 1 then
         return "told", info
     end
@@ -384,7 +424,7 @@ function K.state(npc, item, seller, now)
             return "in", info
         end
         return byList(seller)
-    elseif age > info.wait then
+    elseif age >= info.wait or e.avail == 0 and info.estimated and now >= info.since + info.wait then
         info.back = e.avail == 0
         return "new", info
     elseif e.avail == 0 then

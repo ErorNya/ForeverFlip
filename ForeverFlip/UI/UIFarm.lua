@@ -226,7 +226,7 @@ end
 -- Sharing is off until the player has read what it sends.
 C.CONSENT = {
     "While a run is on, the addon tells other Forever Flip users of your server which zone you farm and what. They do the same.",
-    "Sent: zone, target, when the run started and ended.",
+    "The channel gets your zone and goal while you gather there. Fishing and skinning stay private.",
     "Also sent: what a merchant has left of the goods he runs out of, when you open his window.",
     "Never sent: where exactly you are, your gold, your bags.",
     "What one player reports is shown. It counts once a second player confirms it.",
@@ -661,7 +661,7 @@ local COLUMNS = {
             "Qty",
             52.1,
             nil,
-            "Units in the time you have, at your own rate there; ~ marks a careful first figure.",
+            "Expected units in the time you have. ~ marks a short sample or a crowd adjustment.",
             field = "qty",
         },
         {
@@ -702,7 +702,7 @@ local COLUMNS = {
     places = {
         { "Name", field = "name" },
         { "Best there", 120, nil, "What pays most in the zone.", field = "best" },
-        { "Profit an hour", 170, nil, "At your own rate there.", money = true, field = "profit" },
+        { "Profit", 170, nil, "For the time you chose, or one hour with no limit.", money = true, field = "profit" },
         { "Status", 118, nil, "Who else farms there.", field = "status" },
     },
     servers = {

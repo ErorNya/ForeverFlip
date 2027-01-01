@@ -258,8 +258,8 @@ class CardTests(unittest.TestCase):
         F.Static.places.zones[1429].loops=nil F.Static.places.zones[1429].ore=nil
         P.start({map=1429,what=2770}) run(1)
         local w=card()
-        assert(w.dist:GetText()=='Explore' and w.rate:GetText()=='0 of 3 places',w.dist:GetText()..' '..w.rate:GetText())
-        assert(w.row.note:find('No places are known here yet'),w.row.note)
+        assert(w.dist:GetText()=='Explore' and w.rate:GetText()=='0 of 3 stops',w.dist:GetText()..' '..w.rate:GetText())
+        assert(w.row.note:find('The loop appears once you have 3 stops',1,true),w.row.note)
         P.here.map=1436 F.Engine.emit('farmRun')
         assert(T.goal().kind=='zone' and w.name:GetText()==P.placeName(1429),'the way to the zone')
         ''')
