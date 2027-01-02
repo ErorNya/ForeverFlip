@@ -553,6 +553,7 @@ function UI.common.recordRefresh(revision, f)
 end
 
 function UI.refresh()
+    UI.preparing.job = nil -- the page is drawn now, with or without the prices it was waiting for
     local phase = F.Log.dev() and F.Log.uiStart()
     local revision = F.Engine.version
     F.DealAll.nextRound() -- the deal counts are worked out again (UI.dealCount)
@@ -638,11 +639,10 @@ end
 
 -- A background scan can change only the progress bar. Search starts and replies, a change
 -- of selection and the expiry of a price still need the rows and their buttons.
-function UI.refreshDeferred()
+local function unchanged()
     local E, s, f = F.Engine, F.db.settings, UI.frame
     local t = UI.section == "mybids" and UI.myBidTable or UI.section == "shop" and UI.shopTable
-    if
-        f
+    return f
         and UI.lastRefreshRevision == E.version
         and UI.lastScope == E.scope()
         and UI.lastLocale == F.Locale.current
@@ -669,12 +669,69 @@ function UI.refreshDeferred()
         and UI.lastSearch == (F.Deals.search and F.Deals.search.key)
         and not (E.controlsDue or E.lateDirty or E.urgent or E.redrawAt and E.clock() >= E.redrawAt)
         and not (F.Trade.op or F.Trade.run or UI.materialRun or F.Deals.batch and F.Deals.batch.active)
-    then
+end
+
+function UI.refreshDeferred()
+    if unchanged() then
         F.Log.phase("timerPasses")
         UI.refreshTimers()
         return false
     end
     return UI.refresh()
+end
+
+-- Plan and My items price every item in the bags. Before a redraw that no click asked for, and before the menu
+-- opens one of them, the items are priced UI.PREPARE_MS or UI.PREPARE_OPEN_MS a frame (Trade.prepareStep) while the
+-- page on screen stays as it is. A change in between starts the prices over. After UI.PREPARE_WAIT seconds the next
+-- change draws the page all the same, so a scan that changes something in every frame cannot hold it back.
+UI.preparing = {} -- the redraw's own { job, since, done }; a menu click has one of its own
+UI.PREPARE_MS, UI.PREPARE_OPEN_MS, UI.PREPARE_WAIT = 4, 10, 0.5
+
+-- Which page an id of the menu opens, as Trade.prepareStart names it; nil for every other page.
+function UI.preparePage(id)
+    local section, view = id:match("^(%a+):?(.*)")
+    if section == "sell" then
+        return "sell"
+    elseif section == "advisor" and (view ~= "" and view or UI.advisorView or "plan") == "plan" then
+        return not F.Advisor.planKept() and "plan" or nil
+    end
+end
+
+-- Prices items for `page`. True while the page has to wait; else `wait.done` holds the prices for it, if any.
+function UI.prepare(wait, page, ms)
+    local job, now = wait.job, GetTime()
+    wait.job, wait.done = nil, nil -- an error below leaves the page to price everything itself
+    if not page or F.Trade.busy() or F.Trade.op or F.Trade.run then
+        return false
+    end
+    if not job then
+        wait.since = now
+    elseif not F.Trade.prepareFits(job, page) then
+        if now - wait.since > UI.PREPARE_WAIT then
+            return false
+        end
+        job = nil
+    end
+    job = job or F.Trade.prepareStart(page)
+    -- After a long slice the page is drawn in the next frame, because the two together made the longest one.
+    local began = debugprofilestop and debugprofilestop() or 0
+    if F.Trade.prepareStep(job, ms) and (debugprofilestop and debugprofilestop() or 0) - began <= ms / 2 then
+        wait.done = job.slice
+        return false
+    end
+    wait.job = job
+    return true
+end
+
+-- Core asks this before it redraws what changed (Engine.update).
+function UI.prepareRedraw()
+    local f = UI.frame
+    local visible = f and f.IsVisible and f:IsVisible()
+    if f and visible == nil then
+        visible = f:IsShown()
+    end
+    local due = visible and (F.Engine.controlsDue or not unchanged())
+    UI.prepare(UI.preparing, due and UI.preparePage(UI.section) or nil, UI.PREPARE_MS)
 end
 
 -- What counts time without an event (the scan cooldown on its button, a message running out, the

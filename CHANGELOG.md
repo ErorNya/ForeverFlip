@@ -70,6 +70,9 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 - **The Advisor and Deals draw faster after a big scan.** With 2,600 deals on the list, the Advisor's plan is ready in less than half the time, and **Best buys for your gold** is no
   longer worked out again on every redraw. Deals takes about a seventh less. The game's frame waits for a page while it is drawn, so scrolling and clicking are smoother while a scan or
   the sniper brings new prices.
+- **The Advisor's plan and My items no longer hold the game up with full bags.** Both price every item you carry, and that took one long frame at each redraw and each
+  opening. Now a few items are priced each frame while the page you see stays as it is, and the whole work takes about half the time. A click still answers at once. There is also less
+  work in the two minutes after a full scan. The prices, the deals and Sale chance stay the same.
 
 ### Development
 
@@ -78,6 +81,9 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 - `Data.soldDays` adds up the sales of the packed daily rows without a table for each day, `Data.coldPlace` finds a packed field once per record, and
   `Market.listedBelow` keeps the lots of 256 items. On a real save with 338,862 auctions the plan's redraw went from 50 to 34 ms, My items from 25 to 16 ms and the work after a scan
   from 11.4 to 10.5 s in the simulated client. `tests/test_packed_sums.py` holds that the sums equal those of the decoded rows.
+- `Trade.prepareStep` works out the ways to sell the bags 4 ms a frame before a redraw no click asked for, and 10 ms a frame between a click in the menu and the page. Any change starts it
+  over, so a page never mixes the prices of two moments. On the same save with 80 kinds of items the longest frame of a redraw went from 47 to 8 ms on Plan and from 22 to 5 ms on My
+  items, and the first opening from 97 to 28 ms and from 36 to 12 ms. `tests/test_prepared_prices.py` holds the limits and that the pages show what one pass shows.
 - The simulated client gives nil for an empty font string, as the game does, when a test sets `emptyIsNil`. The buy-out tests set it.
 - `Deals.advise` judges the auctions open on Buy with `Deals.evaluate` and lists nothing. `Market.flipAt`, `Market.convert`, `Market.listVerdict` and `Market.endingLead` are
   pure and have tests with figures worked out by hand.

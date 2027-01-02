@@ -70,6 +70,7 @@ namespace, here written as `F`.
 | `TradeBooks.lua` | `F.Trade` | Invoices, failed posts and merchant sales booked into the journal and the stock, sale rate, repairs of older entries. |
 | `TradeFight.lua` | `F.Trade` | The answers to an undercut and the order they are carried out in. |
 | `TradeVendor.lua` | `F.Trade` | What to sell to a merchant and the paced sale of it. |
+| `TradePrepare.lua` | `F.Trade` | The ways to sell the bags, priced a few items a frame before Plan or My items is drawn. `T.prepared` holds them for that one redraw; a click never reads them. |
 | `Mail.lua` | `F.Mail` | Paced looting of auction house mail; reading every auction mail once for the books; filling the letter the player writes with stock to sell (`Mail.attach`, never sends). |
 | `Analytics.lua` | `F.Analytics` | Own results, market lists (cached per scan), realm gold and stock, CSV export. |
 | `Season.lua` | `F.Season` | 25 December to 4 January: the dates, the Winter Veil goods and when they stop being a resale, the greeting, the figures of the 2026 card. |
@@ -196,6 +197,7 @@ OnUpdate (every frame, Engine.update)
   Share.step         delayed realm-channel answers, the next shared-scan message, the scan text and its sections built in slices
   Raw.step           import shared data
   Analytics.step     calculate market lists
+  UI.prepareRedraw   ways to sell the bags for Plan or My items, 4 ms a frame, while the page stays as it is; any change starts it over
   UI.sortStep        figures for sorting Deals by Sale chance or Est./day, 10 ms a frame, while the rows keep their order
   Advisor.houses     the next Between houses comparison, in slices, while the last one shows; only changed items where Share.changesSince can name them
   Data.repack        pack again item records unused for 5 minutes, not in combat

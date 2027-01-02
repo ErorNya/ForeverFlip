@@ -31,8 +31,8 @@ class LayerTests(unittest.TestCase):
 
     def test_services_do_not_reach_into_the_ui(self):
         for name in ('Deals.lua', 'DealChance.lua', 'DealBatch.lua', 'DealAll.lua', 'Trade.lua', 'TradePrice.lua',
-                     'TradeOwned.lua', 'TradeBooks.lua', 'TradeFight.lua', 'TradeVendor.lua', 'Bids.lua',
-                     'Scan.lua', 'Sniper.lua', 'AH.lua', 'Mail.lua'):
+                     'TradeOwned.lua', 'TradeBooks.lua', 'TradeFight.lua', 'TradeVendor.lua', 'TradePrepare.lua',
+                     'Bids.lua', 'Scan.lua', 'Sniper.lua', 'AH.lua', 'Mail.lua'):
             self.assertNotIn('F.UI', code(name), name)
 
     def test_only_ah_calls_the_auction_house(self):

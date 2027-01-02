@@ -37,7 +37,8 @@ A.cache = cache
 -- Between-houses is also event driven.  A page may use the last completed rows, but it does not
 -- start a realm-wide comparison merely because it was opened or a price-age timer elapsed.
 local housesPending
-local function cached(name, fn, seconds)
+-- Whether the list kept under `name` still stands, and what it must match.
+local function kept(name, seconds)
     local scope, now = F.Engine.scope(), clock()
     local owner = F.Engine.owner()
     local live = name == "plan" or name == "counts" or name == "basket"
@@ -50,6 +51,11 @@ local function cached(name, fn, seconds)
         and c.version == version
         and now >= c.at
         and now - c.at < (seconds or A.CACHE_SECONDS)
+    return hit, scope, now, owner, wallet, version
+end
+local function cached(name, fn, seconds)
+    local hit, scope, now, owner, wallet, version = kept(name, seconds)
+    local c = cache[name]
     if F.Log.dev() then
         F.Log.cache(name, hit, c and type(c.result[1]) == "table" and #c.result[1] or 0, c and now - c.at)
     end
@@ -1731,7 +1737,7 @@ function A.plan()
     end
     -- The stock held, the posts, the merchant's list and the gains below ask for the same items: each is
     -- priced once.
-    local slice = { quotes = {} }
+    local slice = { quotes = {}, ways = {} }
     -- What loses value has its own line: not counted under posting too.
     local positions = A.positions(nil, slice)
     local losingKey = {}
@@ -1904,6 +1910,11 @@ end
 A.PLAN_SECONDS = 2
 function A.shownPlan()
     return cached("plan", A.plan, A.PLAN_SECONDS)
+end
+
+-- Whether the page shows the plan it has, so a redraw prices nothing.
+function A.planKept()
+    return (kept("plan", A.PLAN_SECONDS))
 end
 
 -- And the best buys under it (A.basket), which go through every deal as well.

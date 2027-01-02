@@ -2158,7 +2158,7 @@ function UI.common.postTip(b)
 end
 
 function UI.refreshSell()
-    local slice = { posting = {} }
+    local slice = { posting = {}, quotes = {}, ways = {} }
     refreshSell(slice)
     UI.layoutSellButtons()
     nextItem, nextQty, nextPrice = previewNext(UI.refreshPostNext(slice))

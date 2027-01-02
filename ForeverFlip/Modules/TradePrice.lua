@@ -760,9 +760,9 @@ local function workQuote(key, id, slice)
     return q
 end
 
--- With `slice.quotes` (a table) each item is worked out once for the slice.
+-- With `slice.quotes` (a table) each item is worked out once for the slice, or for the redraw (T.prepared).
 function T.quote(key, id, slice)
-    local quotes = slice and slice.quotes
+    local quotes = T.prepared and T.prepared.quotes or slice and slice.quotes
     if not quotes then
         return workQuote(key, id, slice)
     end
