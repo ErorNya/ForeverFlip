@@ -945,10 +945,14 @@ local function trip(answer, row)
         end
         return sum
     end
+    -- Adds a merchant, unless the gold left by those before him buys too little there to be worth the way.
     local function take(list, v, extra)
         local buy, rest = P.afford(v.offers, gold)
-        gold = rest
         v.buy, v.extra = buy, extra
+        if not buy[1] or worth(v) <= extra * pace then
+            return false
+        end
+        gold = rest
         for _, o in ipairs(buy) do
             local money = o.gain * o.qty
             if o.state == "in" or o.state == "one" then
@@ -958,13 +962,15 @@ local function trip(answer, row)
             end
         end
         list[#list + 1] = v
+        return true
     end
     if out.box then
         for _, v in ipairs(visits) do
             local near = v.who.map == box.map and #v.buy > 0 and worth(v) > P.VISIT * 2 * pace
             if near and #out.after < 3 and (minutes == 0 or left - P.VISIT * 2 >= P.LEAST * 60) then
-                take(out.after, v, P.VISIT * 2)
-                left = minutes == 0 and left or left - P.VISIT * 2
+                if take(out.after, v, P.VISIT * 2) then
+                    left = minutes == 0 and left or left - P.VISIT * 2
+                end
             end
         end
     end
@@ -1003,7 +1009,10 @@ local function trip(answer, row)
         end
         local _, n, w = T.world(me.map, me.x, me.y)
         for _, s in ipairs((R.trip({ x = n or 0, y = w or 0 }, stops))) do
-            take(out.before, s.stop.a.v, s.stop.a.extra)
+            local extra = s.stop.a.extra
+            if not take(out.before, s.stop.a.v, extra) then
+                left = minutes == 0 and left or left + extra
+            end
         end
     end
     out.farm = minutes == 0 and 60 or max(0, left / 60)

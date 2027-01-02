@@ -592,7 +592,7 @@ end
 
 -- Something a merchant of the run is asked for.
 local function wish(stop, i)
-    local row = piece("c:" .. stop.items[i], stop.qty[i], {
+    local row = piece(F.AH.keyFor(stop.items[i]) or "c:" .. stop.items[i], stop.qty[i], {
         id = "b:" .. stop.npc .. ":" .. stop.items[i],
         sub = stop.name .. ", " .. Farm.placeName(stop.map),
         status = { t = L("to buy"), cls = "some" },

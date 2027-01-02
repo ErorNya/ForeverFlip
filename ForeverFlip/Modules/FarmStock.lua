@@ -65,7 +65,8 @@ function K.person(npc)
     end
     local n = indexed()[npc]
     local listed = n and trader(n)
-    local map, spot, name = tostring(line or ""):match("^(%d+) (....) (.+)$")
+    -- Lines kept before the side was saved have none.
+    local side, map, spot, name = tostring(line or ""):match("^([HA%-]?)(%d+) (....) (.+)$")
     local x, y = nil, nil
     if map then
         x, y = R.unspot(spot)
@@ -75,7 +76,7 @@ function K.person(npc)
     end
     local who = {
         npc = npc,
-        side = listed and listed.side or "-",
+        side = listed and listed.side or side ~= "" and side or "-",
         map = tonumber(map),
         x = x,
         y = y,
@@ -88,6 +89,15 @@ end
 
 local function mySide()
     return UnitFactionGroup and UnitFactionGroup("player") == "Horde" and "H" or "A"
+end
+
+-- What the account keeps of a merchant: "side map spot name", without the first space. One characters of both sides
+-- have met trades with both.
+local function keepPerson(npc, map, x, y, name)
+    local npcs, side = Farm.saved().npcs, mySide()
+    local before = tostring(npcs[npc] or ""):match("^[HA%-]")
+    side = (not before or before == side) and side or "-"
+    npcs[npc] = side .. map .. " " .. R.spot(x, y) .. " " .. name:gsub("[\n;]", " ")
 end
 
 -- The merchants on a map who deal with the player's side: those of the list and those the player met.
@@ -314,7 +324,7 @@ function K.learn(npc, name, rows, whole, now)
     now = now or F.Engine.clock()
     local map, x, y = C.playerSpot()
     if map and type(name) == "string" then
-        Farm.saved().npcs[npc] = map .. " " .. R.spot(x, y) .. " " .. name:gsub("[\n;]", " ")
+        keepPerson(npc, map, x, y, name)
     end
     local list, there = U.copy(K.shelf(npc)), {}
     if not whole then
@@ -453,7 +463,7 @@ function K.sellers(item)
     end
     for _, npc in ipairs(K.met()[item] or {}) do
         local p = not seen[npc] and K.person(npc)
-        if p then
+        if p and (p.side == "-" or p.side == side) then
             seen[npc] = true
             out[#out + 1] = { who = p, limit = nil, met = true }
         end
@@ -475,8 +485,11 @@ end
 -- where nobody can tell the way.
 function K.nearest(item)
     local me, best, least = F.FarmTrip.me(), nil, nil
+    local now = F.Engine.clock()
     for _, s in ipairs(K.sellers(item)) do
-        if not s.limit and s.price then
+        local own = K.shelf(s.who.npc)[item]
+        local none = own and own.avail == K.NONE and now - own.at <= K.KNOWN -- his window was read, and it is not there
+        if not s.limit and s.price and not none then
             local way = me and F.FarmTrip.between(me, s.who) or 1e6
             -- Of one who walks a long way, or whom only another addon names, nobody knows that he is there. One in whose
             -- window players saw it is worth a longer way than one known from the older game.

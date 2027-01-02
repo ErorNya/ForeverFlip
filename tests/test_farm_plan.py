@@ -153,6 +153,36 @@ class VendorTests(unittest.TestCase):
         assert(K.state(1313,785)=='out','the game takes what has sold out off his window')
         ''')
 
+    # A merchant no list has, met by a character of either side.
+    MEET = '''
+    addItem(990001,'Odd Thing',5,'commodity') price(990001,90000,40)
+    function meet(npc,faction)
+        UnitFactionGroup=function() return faction end
+        UnitGUID=function(u) return u=='npc' and 'Creature-0-1-0-1-'..npc..'-0000000001' or 'Player-1' end
+        merchantItems={{id=990001,price=10}} fire('MERCHANT_SHOW') fire('MERCHANT_CLOSED')
+    end
+    function play(faction) UnitFactionGroup=function() return faction end end
+    function there(npc) for _,w in ipairs(K.onMap(1429)) do if w.npc==npc then return true end end return false end
+    function sells(npc) for _,s in ipairs(K.sellers(990001)) do if s.who.npc==npc then return true end end return false end
+    '''
+
+    def test_a_merchant_met_by_the_other_side_is_not_offered(self):
+        plan(self.MEET + '''
+        meet(999001,'Horde') assert(there(999001))
+        play('Alliance') assert(not there(999001),'he is no merchant of this side')
+        meet(999001,'Alliance') assert(there(999001)) play('Horde') assert(there(999001),'both sides have met him')
+        P.saved().npcs[999002]='1429 '..F.FarmRoute.spot(0.5,0.5)..' Old Friend' K.version=K.version+1
+        assert(K.person(999002).name=='Old Friend' and there(999002),'kept before the side was')
+        ''')
+
+    def test_one_auction_house_for_both_sides_does_not_mix_their_merchants(self):
+        plan(self.MEET + '''
+        F.Compat.caps.factionHouses=false local scope=F.Engine.scope() price(990001,90000,40)
+        meet(999001,'Horde') play('Alliance')
+        assert(F.Engine.scope()==scope and K.met()[990001] and not sells(999001) and not K.nearest(990001))
+        play('Horde') assert(sells(999001) and K.nearest(990001).npc==999001)
+        ''')
+
     def test_the_purse_buys_the_best_return_first(self):
         plan(self.SELL + '''
         price(2449,2000,40) -- three Earthroot at 80c
@@ -260,6 +290,35 @@ class PageTests(unittest.TestCase):
         price(785,900,40) price(2770,3000,400) now=now+61 N.reset() ready() trip=N.trip()
         assert(not trip.before[1] and not trip.after[1],'a few silver are not worth the way')
                 ''')
+
+    def test_a_trip_leaves_out_who_the_gold_no_longer_covers(self):
+        plan('''
+        local a=ready()
+        local function offer(npc,name,x,y,item)
+            local who={npc=npc,name=name,map=1429,x=x,y=y}
+            return {item=item,who=who,seller={who=who},price=10000,qty=1,gain=500000,state='in',way=60,q={perDay=5},info={}}
+        end
+        a.offers={offer(1,'First',0.45,0.5,785),offer(2,'Second',0.5,0.55,2450)}
+        F.db.settings.farmTime=60
+        local function go(gold) F.Engine.wallet=function() return gold end N.version=N.version+1 now=now+1 return N.trip() end
+        local both,one,none=go(20000),nil,nil assert(#both.before==2)
+        one=go(10000) none=go(0) assert(#one.before==1 and #one.before[1].buy==1 and #none.before==0,#one.before)
+        assert(none.farm>one.farm and one.farm>both.farm,'the time of a visit that is left out goes to farming')
+        assert(math.abs(none.farm-one.farm-one.before[1].extra/60)<0.01)
+        one=go(10000) F.FarmView.showMap(1429,'trip',{row=one.row}) assert(F.FarmView.page('map'))
+        ''')
+
+    def test_gear_to_buy_shows_what_it_brings(self):
+        plan('''
+        addItem(990002,'Fine Boots',100) local key=F.AH.keyFor(990002) assert(key and key:sub(1,2)~='c:',key)
+        local h={scan={market=50000,at=now},days={{d=math.floor(now/86400),min=50000,m=50000,q=10}}}
+        F.Market.recordSales(h,{[50000]=5},86400,now) h.sales.pairs=20
+        F.Data.market(F.db,F.Engine.scope()).history[key]=h P.forgetQuotes()
+        P.start({map=1429,what=2770,buy={{npc=1,name='Cobbler',map=1429,x=0.5,y=0.5,items={990002,785},qty={1,1},price={10000,80}}}})
+        local seen={} for _,r in ipairs(F.FarmView.page('run').rows) do seen[r.id]=r end
+        local boots=seen['b:1:990002'] assert(boots.profit>30000,tostring(boots.profit))
+        assert(seen['b:1:785'],'goods by the piece are there as before')
+        ''')
 
     def test_nothing_is_known_without_the_lists_and_without_prices(self):
         plan('''ready() assert(#N.gatherRows()==0 and #N.vendorRows()==0 and #N.allRows()==0 and #N.zoneRows()==0)

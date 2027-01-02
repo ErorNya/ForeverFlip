@@ -1145,7 +1145,8 @@ These goals stay local even when you share other farm data.
 far more stops are empty than usual, which often means that somebody farms the same way. A run survives `/reload`. When you leave the game it pauses and keeps its loot.
 
 **Start run** also opens the **Run** page. Starting another run does not end the first: it is paused with what it brought, and **Resume** takes it up again. Up to five runs wait
-like this, and the oldest is finished when a sixth would join them. The same material in the same zone goes on with the run you already have.
+like this, and the oldest is finished when a sixth would join them. The same material in the same zone goes on with the run you already have. A run belongs to the character who began it. On another one
+**Resume** starts the same run anew, and the first one waits on the **Run** page.
 
 A merchant is a run too. **Start run** on **Vendors** points the arrow at him, and after him at the auction house, where the run ends. Start farming on the way and both become one run: the
 merchant first, then the farming. **Add to run** puts him on the run you are on, and several merchants come nearest first. Buying still needs your own click at his window.
@@ -1296,7 +1297,7 @@ The status for a gathering goal counts players who reported looking for the same
 When two or more players report an overlapping goal, Farm lowers the estimate by 8% per player, up to 60%, and marks it **~**.
 This is a rule of thumb. The channel cannot tell who is on your layer or how many people play without sharing.
 
-Sync has a separate switch, **Share farm data publicly**. It sends merchant stock and, after the week ends, new gathering places and time by zone and hour.
+Sync has a separate switch, **Share farm data publicly**. It sends merchant stock with your realm and faction and, after the week ends, new gathering places and time by zone and hour.
 **Also share weekly yields publicly** starts off even if you already share other Farm data. Turn Farm sharing off and back on to see the choice.
 It includes completed weeks still saved on your computer, with zone, goal, run count, seconds spent there, stops, successful stops and quantities of target items.
 It takes two runs and ten minutes for one goal in one zone in a week. Each upload is public on GitHub under your GitHub name.

@@ -1945,11 +1945,16 @@ end
 
 -- The number of the zone's General channel (1 among the channels the game makes itself), or nil when the player left it.
 function C.generalChannel()
-    local list = { told(GetChannelList) } -- number, name, disabled; number, ...
-    for i = 1, #list, 3 do
-        local info = told(C_ChatInfo and C_ChatInfo.GetChannelInfoFromIdentifier, tostring(list[i]))
+    if type(GetChannelList) ~= "function" then
+        return nil
+    end
+    -- told() passes on four values, and the game answers with three for every channel: number, name, disabled.
+    local list, find = { pcall(GetChannelList) }, C_ChatInfo and C_ChatInfo.GetChannelInfoFromIdentifier
+    for i = 2, list[1] and #list or 0, 3 do
+        local number = list[i]
+        local info = not C.secret(number) and told(find, tostring(number))
         if C.readable(info) and info.zoneChannelID == 1 then
-            return list[i]
+            return number
         end
     end
 end

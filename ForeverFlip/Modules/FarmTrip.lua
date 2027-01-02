@@ -872,7 +872,7 @@ end
 
 -- Lays the loop of a run. After /reload the same one comes back, because it is made of the same start.
 function T.lay(run, again)
-    trail = { stops = {}, at = 1, passed = {}, empties = {}, lap = 1 }
+    trail = { stops = {}, at = 1, passed = {}, empties = {}, lap = 1, version = T.version }
     T.trail = trail
     if not run.map then
         return
@@ -880,7 +880,7 @@ function T.lay(run, again)
     if run.what == "shop" then
         return
     elseif run.way then
-        trail.stops, trail.version = T.readRoute(run.way), T.version
+        trail.stops = T.readRoute(run.way)
         skipTo(run.next)
         follow(run)
         return
@@ -897,7 +897,6 @@ function T.lay(run, again)
     end
     local stops, _, _, wait = T.fit(run.map, run.what, run.limit, x and wide and x * wide, y and high and y * high)
     trail.stops, trail.wait = stops or {}, wait
-    trail.version = T.version
     skipTo(run.next)
 end
 
@@ -935,8 +934,14 @@ function T.homeward(run)
     run.map = box.map
 end
 
-function T.onHouse()
+-- The run under way, when it is one of this character: another one's errands are not done by who plays now.
+local function ownRun()
     local run = Farm.run()
+    return run and Farm.mine(run) and run or nil
+end
+
+function T.onHouse()
+    local run = ownRun()
     if run and run.what == "shop" and not (run.buy and run.buy[1]) then
         Farm.finish()
     end
@@ -1071,12 +1076,17 @@ function T.gathered(material)
     if count(map, x, y, material, "found", R.DOT).found == 1 then
         F.FarmShare.onPlace(map, x / wide, y / high, material)
     end
-    -- The loop of a run stays as it was laid: a stop of its own for each find would move it all the time.
-    if trail and trail.version == before then
+    -- The loop of a run stays as it was laid: a stop of its own for each find would move it all the time. While there is
+    -- none, this find can be the one that makes it.
+    local none = trail and #trail.stops == 0
+    if trail and not none and trail.version == before then
         trail.version = T.version
     end
     local run = Farm.run()
     if run and (run.way or run.map == map) and Farm.takes(run.what, material) then
+        if none then
+            T.lay(run, true)
+        end
         T.hit(map, x, y)
     end
 end
@@ -1408,6 +1418,8 @@ function T.step(run, now)
         T.lay(run)
     elseif trail.wait and trail.version ~= T.version or trail.wait and not job then
         T.lay(run)
+    elseif #trail.stops == 0 and trail.version ~= T.version then
+        T.lay(run, true) -- new places are known, and they may be enough for a loop
     end
     pace(now)
     local goal = T.goal()
@@ -1671,15 +1683,21 @@ function T.flying()
 end
 
 -- Mailboxes and auction houses
--- Known from the bundled list and from every one the player used: "mail" or "house".
+-- Known from the bundled list and from every one the player used: "mail" or "house". The account has one list of
+-- them, so the side of the character who used it is a part of the key.
+local function mySide()
+    return UnitFactionGroup and UnitFactionGroup("player") == "Horde" and "H" or "A"
+end
+
 function T.used(kind)
     local map, x, y = C.playerSpot()
-    if not map then
+    -- A neutral auction house has a market of its own: nothing that was planned sells there.
+    if not map or kind == "house" and F.Engine.detectHouse() then
         return
     end
     local s = Farm.saved()
     s.boxes = type(s.boxes) == "table" and s.boxes or {}
-    local key = kind .. map
+    local key = kind .. mySide() .. map
     local text, spot = s.boxes[key] or "", R.spot(x, y)
     for at = 1, #text, 4 do
         local ox, oy = R.unspot(text, at)
@@ -1700,7 +1718,7 @@ function T.nearestBox(kind, from)
         return nil
     end
     local best, d
-    local side = UnitFactionGroup and UnitFactionGroup("player") == "Horde" and "H" or "A"
+    local side = mySide()
     local function offer(map, text)
         for at = 1, #text, 4 do
             local x, y = R.unspot(text, at)
@@ -1715,7 +1733,7 @@ function T.nearestBox(kind, from)
         offer(map, (by[side] or "") .. (kind == "mail" and by["-"] or ""))
     end
     for key, text in pairs(Farm.saved().boxes or {}) do
-        local map = tonumber(key:match("^" .. kind .. "(%d+)$"))
+        local map = tonumber(key:match("^" .. kind .. side .. "(%d+)$"))
         if map then
             offer(map, text)
         end
@@ -1750,8 +1768,8 @@ function T.onMail(open)
     if open then
         T.used("mail")
     else
-        local run = Farm.run()
-        if run and run.mail then
+        local run = ownRun()
+        if run and (run.mail or run.packed) then
             run.mail, run.packed = nil, nil
             run.free = C.freeReagentSlots()
             F.Engine.emit("farmStop")
@@ -1766,17 +1784,26 @@ local function metNow()
     return buy and T.merchant and T.merchant == buy.npc and buy or nil
 end
 
+-- The place of a merchant in the list of those the run still visits. The player may pass a later one first.
+local function stopAt(run, npc)
+    for i, buy in ipairs(npc and run and run.buy or {}) do
+        if buy.npc == npc then
+            return i
+        end
+    end
+end
+
 -- The goods the run under way came to the open merchant for, as a set. The merchant window is drawn before
 -- T.merchant is known, so this asks the game who he is.
 local NOTHING = {}
 function T.wanted()
-    local run = Farm.run()
-    local buy = run and run.buy and run.buy[1]
-    if not buy or buy.npc ~= C.npcID() then
+    local run = ownRun()
+    local at = stopAt(run, C.npcID())
+    if not at then
         return NOTHING
     end
     local out = {}
-    for _, item in ipairs(buy.items) do
+    for _, item in ipairs(run.buy[at].items) do
         out[item] = true
     end
     return out
@@ -1934,7 +1961,12 @@ end
 -- The merchant of the trip was visited: on to the next one, or to the loop.
 function T.onMerchant(npc, open)
     T.merchant = open and npc or nil
-    local run = Farm.run()
+    local run = ownRun()
+    local at = open and stopAt(run, npc)
+    if at and at > 1 then
+        table.insert(run.buy, 1, table.remove(run.buy, at))
+        run.map = run.what == "shop" and run.buy[1].map or run.map
+    end
     local buy = run and run.buy and run.buy[1]
     if buy and buy.npc == npc and npc then
         buy.met = true

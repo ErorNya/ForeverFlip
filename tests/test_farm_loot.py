@@ -105,6 +105,18 @@ class LootTests(unittest.TestCase):
         assert(n==2,'today only')
         ''')
 
+    def test_a_reading_of_the_log_that_was_stopped_is_not_the_whole_log(self):
+        world('''
+        now=now+86400 local day=F.Util.localDay(F.Engine.clock()) local log=P.saved().loot
+        for d=1,20 do log[day-d]='f2,'..(1400+d)..',c:6291' end
+        local job=coroutine.create(function() P.observed(coroutine.yield) end) assert(coroutine.resume(job))
+        addItem(6291,'Raw Brilliant Smallfish',2,'commodity')
+        world.fishing=true loot('GameObject',999,{{6291,1}}) run(5) -- a catch while the log is read
+        local function zones() local n=0 for _ in pairs(P.observed()) do n=n+1 end return n end
+        assert(zones()==21,zones())
+        while coroutine.status(job)~='dead' do assert(coroutine.resume(job)) end assert(zones()==21)
+        ''')
+
     def test_a_visit_to_a_dungeon_is_a_run_that_notices_itself(self):
         world('''
         world.map,world.dungeon=nil,'The Stockade' fire('PLAYER_ENTERING_WORLD',false,false) run(5)

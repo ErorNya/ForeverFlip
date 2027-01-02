@@ -109,18 +109,25 @@ class CardTests(unittest.TestCase):
         -- The player left General: there is nobody to ask, the way there is told all the same.
         press('Other layer') assert(asked()=='Another layer has other veins',asked())
         for _,b in ipairs(card().ask.buttons) do assert(not b:IsShown() or b:GetText()=='Stay here',b:GetText()) end
-        GetChannelList=function() return 1,'General',false,5,'ForeverFlip',false end
+        GetChannelList=function() return 1,'Trade',false,2,'LocalDefense',false,3,'General',false,5,'ForeverFlip',false end
         local said={} C_ChatInfo=C_ChatInfo or {}
-        C_ChatInfo.GetChannelInfoFromIdentifier=function(id) return {zoneChannelID=id=='1' and 1 or 0} end
+        C_ChatInfo.GetChannelInfoFromIdentifier=function(id) return {zoneChannelID=id=='3' and 1 or 0} end
         C_ChatInfo.SendChatMessage=function(text,kind,_,to) said[#said+1]={text,kind,to} end
         F.Engine.emit('farmRun') assert(card().ask.text:GetText():find('another layer of Elwynn Forest',1,true),'the words are shown before')
         assert(#said==0) press('Ask in General')
-        assert(#said==1 and said[1][1]==T.layerCall() and said[1][2]=='CHANNEL' and said[1][3]=='1')
+        assert(#said==1 and said[1][1]==T.layerCall() and said[1][2]=='CHANNEL' and said[1][3]=='3')
         assert(asked()=='Asked in General',asked()) T.callLayer() assert(#said==1,'not twice in two minutes')
         fire('SHARD_TRANSFER_IMMINENT') assert(asked()=='The game moves you to another layer',asked())
         r.empty=0 T.crowded=function() return false end
         fire('SHARD_TRANSFER') assert(not asked(),asked())
         r.layer='wanted' F.Engine.emit('farmRun') press('Stay here') assert(not asked() and r.stay and not r.layer)
+        ''')
+
+    def test_a_run_of_another_character_says_so(self):
+        card('''
+        local a=begin() stop(true) P.pause('left') assert(asked()=='Paused since you left the game',asked())
+        a.owner='Realm-Other' F.Engine.emit('farmRun') assert(asked()=='A run of another character',asked())
+        press('Resume') assert(not asked() and P.run()~=a and P.runs()[2]==a)
         ''')
 
     def test_retail_has_no_layers_to_ask_for(self):

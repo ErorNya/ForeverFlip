@@ -108,6 +108,36 @@ class ShelfTests(unittest.TestCase):
         S.reset() assert(S.shelf(1313,785).n==2,'kept over a reload, without names')
         ''')
 
+    FILE = '''
+    now=math.floor(now/3600)*3600+1800
+    function file(hours,n,left) -- what Sync brought: so many hours ago, by n players
+        assert(S.load('FFM1\\nS|'..F.Engine.scope()..'|1313|'..(math.floor(now/3600)-hours)..'|'..n..'|'..G.enc(785)..'.'..G.enc(left)))
+    end
+    function word(who,left) hear(who,'!S|'..G.enc(1313)..'|'..G.enc(785)..'.'..G.enc(left)) return S.shelf(1313,785) end
+    '''
+
+    def test_how_many_and_when_are_of_one_report(self):
+        share(self.FILE + '''
+        local e=word('Ann',0) file(9,3,4) e=S.shelf(1313,785)
+        assert(e.avail==0 and e.at==now and e.n==1,'three players nine hours ago do not know better: '..e.avail)
+        now=now+7200 e=word('Ann',2) file(9,3,4) e=S.shelf(1313,785)
+        assert(e.avail==2 and e.at==now and e.n==3,'the same word counts, and the newest look stands')
+        file(0,5,0) e=S.shelf(1313,785) assert(e.avail==0 and e.n==5 and e.at==math.floor(now/3600)*3600,'of one hour more players win')
+        file(0,2,7) assert(S.shelf(1313,785).avail==0,'and fewer do not')
+        now=now+3600 assert(word('Bob',3).avail==3 and S.shelf(1313,785).n==1)
+        ''')
+
+    def test_a_full_list_makes_room_for_news(self):
+        share(self.FILE + '''
+        S.MOST=3
+        local function merchant(npc) hear('Ann','!S|'..G.enc(npc)..'|'..G.enc(785)..'.'..G.enc(3)) now=now+60 end
+        for npc=1,4 do merchant(npc) end
+        assert(not S.shelf(1,785) and S.shelf(2,785) and S.shelf(3,785) and S.shelf(4,785),'the oldest goes')
+        file(9,3,4) assert(not S.shelf(1313,785) and S.shelf(2,785),'older than all of them is no news')
+        now=now+S.KEEP merchant(5) merchant(6) assert(S.shelf(5,785) and S.shelf(6,785))
+        for npc=2,4 do assert(not S.shelf(npc,785),'two days old') end
+        ''')
+
 
 class SyncTests(unittest.TestCase):
     def test_what_is_left_for_sync_names_nobody(self):
@@ -117,9 +147,24 @@ class SyncTests(unittest.TestCase):
         assert(line=='Realm-Alliance|1313|'..math.floor(now/3600)..'|'..G.enc(785)..'.'..G.enc(2),line)
         shelf(1313,{{id=785,price=80,available=1}}) assert(#F.db.farm.out.stock==1,'the newest look only')
         P.start({map=1429,what=2770}) run(65)
-        local week for _,w in pairs(F.db.farm.out.weeks) do week=w end
-        local key,secs=next(week) assert(key:find('^1429:%d+$') and secs>60 and secs<70,key)
+        local week=F.db.farm.out.hours[math.floor(now/604800)]
+        local key,secs=next(week) assert(key=='1429:'..math.floor(now/3600)%24 and secs>60 and secs<70,key)
         ''')
+
+    def test_hours_are_the_same_for_every_time_zone(self):
+        # Berlin and New York: the file holds the hours of UTC, and each player reads them by their own clock.
+        for zone in (2, -4, 5.5):
+            share(f'''
+            local real=date function date(form,at) return real('!'..form,(at or now)+{zone}*3600) end
+            F.db.farm=F.db.farm or {{}} F.db.farm.out={{weeks={{[1]={{['1429:20']=60}}}}}}
+            P.start({{map=1429,what=2770}}) run(65)
+            assert(next(F.db.farm.out.hours[math.floor(now/604800)])=='1429:'..math.floor(now/3600)%24)
+            assert(F.db.farm.out.weeks==nil,'counted by the hours of this computer')
+            local hours={{}} for i=0,23 do hours[i+1]=i>=18 and i<22 and 200 or 10 end
+            S.load('FFM1\\nH|1429|'..table.concat(hours,','))
+            local from,to=S.usual(1429)
+            assert(from==math.floor(18+{zone})%24 and to==math.floor(22+{zone})%24,from..' '..to)
+            ''')
 
     def test_a_new_place_is_noted_and_a_known_one_is_not(self):
         share('''
@@ -140,7 +185,7 @@ class SyncTests(unittest.TestCase):
         assert(S.load('FFM1\\nS|'..F.Engine.scope()..'|1313|'..hour..'|2|'..G.enc(785)..'.'..G.enc(2)..'\\nP|1429|1|2770|'..spot
             ..'\\nH|1429|'..table.concat(hours,',')..'\\nX|later'))
         assert(K.state(1313,785)=='in') local p=S.places(1429) assert(#p==1 and p[1].id==2770 and p[1].n==1)
-        local from,to=S.usual(1429) assert(from==19 and to==23,from)
+        local from,to=S.usual(1429) assert((to-from)%24==4,from)
         assert(not S.load('no file') and not S.load(nil))
         -- One player's word is drawn, and waits for a second one before the loop goes there.
         local seen=0 for _,q in ipairs(T.places(1429,function(id) return id==2770 end)) do

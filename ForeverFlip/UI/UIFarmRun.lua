@@ -128,7 +128,12 @@ function ASK.paused(run)
         { L("Resume"), Farm.resume, true },
         run.paused == "left" and { L("Finish"), finish } or nil,
     }
-    if run.paused == "left" then
+    if run.paused == "left" and not Farm.mine(run) then
+        return L("A run of another character"),
+            L("Resume starts the same one for this character. The other run waits on the Run page."),
+            buttons,
+            true
+    elseif run.paused == "left" then
         return L("Paused since you left the game"),
             string.format(
                 L("Your loot and %s min are kept. /reload does not stop a run, only leaving the game does."),

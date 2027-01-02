@@ -99,6 +99,26 @@ class RideTests(unittest.TestCase):
         fire('PLAYER_LOGOUT') assert(F.db.farm.places[1429]:find('2770'))
         ''')
 
+    def test_a_loop_appears_once_enough_places_are_found(self):
+        ride('''
+        local zone=F.Static.places.zones[1429] zone.loops,zone.ore=nil,nil
+        P.start({map=1429,what=2770}) run(1) assert(#T.trail.stops==0 and not T.goal())
+        for i=1,3 do
+            world.x,world.y=0.2+0.1*i,0.3+0.05*(i%2) run(20) loot('GameObject',1731,{{2770,3}}) run(1)
+            assert(#T.trail.stops==(i<3 and 0 or 3),i..' finds, '..#T.trail.stops..' stops')
+        end
+        assert(T.goal().kind=='node' and T.trail.passed[1]=='1' and T.trail.at==2,'not back to the vein just opened')
+        world.x,world.y=0.7,0.6 loot('GameObject',1731,{{2770,3}}) run(1) assert(#T.trail.stops==3,'the loop stays')
+        ''')
+
+    def test_places_of_others_make_a_loop_too(self):
+        ride('''
+        local zone=F.Static.places.zones[1429] zone.loops,zone.ore=nil,nil
+        P.start({map=1429,what=2770}) run(1) assert(#T.trail.stops==0)
+        local spots='' for i=1,4 do spots=spots..F.FarmRoute.spot(0.2+0.1*i,0.3+0.05*(i%2)) end
+        assert(F.FarmShare.load('FFM1\\nP|1429|2|2770|'..spots)) run(1) assert(#T.trail.stops==4)
+        ''')
+
     def test_skipping_twice_leaves_a_stop_out(self):
         ride('''
         local r=begin() local n,s=#T.trail.stops,T.next()
@@ -115,7 +135,7 @@ class RideTests(unittest.TestCase):
         N.startRun(row,{before={{who={npc=1302,name='Bernard Gump',map=1453,x=0.6,y=0.5},buy={{item=785,qty=2,gain=700}}}},farmed=500})
         run(1) local g=T.goal() assert(g.kind=='shop' and g.name=='Bernard Gump' and T.now.dist>100,'over the border')
         assert(P.run().farmed==0 and T.detour())
-        UnitGUID=function() return 'Creature-0-1-0-1-1302-0000000001' end
+        UnitGUID=function(u) return u=='npc' and 'Creature-0-1-0-1-1302-0000000001' or nil end
         merchantItems={{id=2589,price=1}} fire('MERCHANT_SHOW') run(1) fire('MERCHANT_CLOSED') run(1)
         assert(T.goal().kind=='node' and not T.detour(),'then the loop')
         ''')
@@ -135,6 +155,16 @@ class PauseTests(unittest.TestCase):
         assert(P.run().paused=='left' and P.question()=='paused')
         local was=P.run().secs run(5) assert(P.run().secs==was)
         P.resume() run(2) assert(P.run().secs>was)
+        ''')
+
+    def test_bags_that_are_full_again_ask_again(self):
+        ride('''
+        F.Compat.freeReagentSlots=function() return free or 10 end
+        begin() free=0 assert(P.question()=='full' and T.toMail())
+        T.skip() run(1) assert(T.goal().kind=='node' and not P.question(),'he knows it')
+        free=10 run(1) free=0 run(1) assert(P.question()=='full','he made room, and it is full again')
+        T.toMail() T.skip() run(1) assert(not P.question())
+        fire('MAIL_SHOW') fire('MAIL_CLOSED') assert(P.question()=='full','a mailbox was there and the bags are still full')
         ''')
 
     def test_time_up_full_bags_and_idle(self):
@@ -185,6 +215,16 @@ class ResultTests(unittest.TestCase):
         local r=begin() for i=1,8 do P.stop(true) P.add('c:2770',3,'m') r.farmed=r.farmed+60 end
         local _,rich=P.worthNow() for i=1,20 do P.stop(false) r.farmed=r.farmed+60 end
         local _,poor=P.worthNow() assert(rich>0 and poor<rich/3,rich..' '..poor)
+        ''')
+
+    def test_a_repair_is_charged_once(self):
+        ride('''
+        local r=begin()
+        local function gather(n) for _=1,n do P.stop(true) P.add('c:2770',3,'m') r.farmed=r.farmed+60 end end
+        gather(5) r.repairs=10000 local _,low=P.worthNow()
+        gather(20) local _,hour=P.worthNow() local pays=P.total({['c:2770']=3})*60
+        assert(math.abs(hour-pays)<pays/20,'the last stops brought '..pays..', not '..hour)
+        r.repairs=20000 local _,after=P.worthNow() assert(low<hour and after<hour,'a repair just paid lowers it')
         ''')
 
     def test_a_flight_is_timed_once(self):
@@ -349,6 +389,102 @@ class SeveralTests(unittest.TestCase):
         ''')
 
 
+class CharacterTests(unittest.TestCase):
+    """The account has one list of runs, and each character sells at a house of their own."""
+
+    OTHER = '''
+    function play(name,faction,guid)
+        fire('PLAYER_LOGOUT') T.reset() now=now+600
+        UnitName=function() return name end UnitFactionGroup=function() return faction end
+        UnitGUID=function() return guid end
+        fire('PLAYER_ENTERING_WORLD',true,false) run(1)
+    end
+    UnitGUID=function() return 'Player-1' end
+    '''
+
+    def test_a_run_of_another_character_is_not_gone_on_with(self):
+        ride(self.OTHER + '''
+        local a=begin(20) stop(true) a.secs=300 local had=a.loot['c:2770']
+        play('Other','Horde','Player-2')
+        assert(P.run()==a and a.paused=='left') loot('GameObject',1731,{{2770,3}}) run(1)
+        assert(a.loot['c:2770']==had,'what the other one loots is not of this run')
+        P.resume() local b=P.run()
+        assert(b~=a and b.owner==F.Engine.owner() and b.scope=='Realm-Horde' and b.map==a.map and b.what==a.what)
+        assert(not b.paused and b.limit==900 and not next(b.loot),tostring(b.limit))
+        assert(P.runs()[2]==a and a.scope=='Realm-Alliance' and a.loot['c:2770']==had,'it waits for its own character')
+        ''')
+
+    def test_the_same_goal_on_another_character_is_a_run_of_its_own(self):
+        ride(self.OTHER + '''
+        local a=begin() stop(true) play('Other','Horde','Player-2')
+        local b=P.start({map=a.map,what=a.what}) assert(b~=a and b.scope=='Realm-Horde' and #P.runs()==2)
+        b.stops,b.loot=1,{['c:2770']=1} play('Tester','Alliance','Player-1') assert(P.run()==b and b.paused=='left')
+        assert(a.owner==F.Engine.owner() and P.start({map=a.map,what=a.what})==a and P.run()==a and P.runs()[2]==b)
+        ''')
+
+    def test_a_run_away_from_the_keyboard_does_not_wake_up_on_another_character(self):
+        ride(self.OTHER + '''
+        local a=begin() stop(true) world.afk=true run(1) assert(a.paused=='away')
+        world.afk=false a.paused='away' play('Other','Horde','Player-2') run(3)
+        assert(P.run()==a and a.paused=='left' and #P.runs()==1,tostring(a.paused))
+        ''')
+
+    def test_a_visit_to_a_dungeon_is_not_gone_on_with(self):
+        ride(self.OTHER + '''
+        world.dungeon='Deadmines' fire('ZONE_CHANGED_NEW_AREA') loot('Creature',1,{{2589,2}}) run(1)
+        local first=P.saved().visit assert(first and next(first.loot))
+        now=now-600 play('Other','Horde','Player-2') local visit=P.saved().visit
+        assert(visit~=first and visit.owner==F.Engine.owner() and not next(visit.loot))
+        ''')
+
+    def test_a_merchant_for_this_character_does_not_join_that_run(self):
+        ride(self.OTHER + '''
+        local a=begin() stop(true) play('Other','Horde','Player-2')
+        local r=P.toMerchant({npc=1,name='Near',map=1429,x=0.52,y=0.5,items={785},qty={1},gain=1})
+        assert(r~=a and r.what=='shop' and not a.buy and a.paused=='held',tostring(a.paused))
+        ''')
+
+    def test_errands_of_another_character_stay_open(self):
+        ride(self.OTHER + '''
+        local a=P.toMerchant({npc=1,name='Near',map=1429,x=0.52,y=0.5,items={785},qty={1},gain=1})
+        play('Other','Horde','Player-2')
+        UnitGUID=function(u) return u=='npc' and 'Creature-0-1-0-1-1-0000000001' or 'Player-2' end
+        merchantItems={{id=785,price=80}} assert(not next(T.wanted()))
+        fire('MERCHANT_SHOW') run(1) fire('MERCHANT_CLOSED') fire('AUCTION_HOUSE_SHOW') run(1)
+        assert(P.run()==a and #a.buy==1 and not a.buy[1].met)
+        P.resume() assert(not P.run(),'chosen by the prices of another house, so there is nothing to go on with')
+        ''')
+
+
+class BoxTests(unittest.TestCase):
+    """The mailboxes and auction houses the player used."""
+
+    def test_only_those_of_the_own_side_are_offered(self):
+        ride('''
+        F.Static.places.houses={} F.Static.places.boxes={}
+        world.map,world.x,world.y=1453,0.5,0.5 fire('AUCTION_HOUSE_SHOW') fire('AUCTION_HOUSE_CLOSED')
+        fire('MAIL_SHOW') fire('MAIL_CLOSED')
+        assert(T.nearestBox('house').map==1453 and T.nearestBox('mail').map==1453)
+        UnitFactionGroup=function() return 'Horde' end
+        assert(not T.nearestBox('house') and not T.nearestBox('mail'),'of the other side')
+        fire('MAIL_SHOW') assert(T.nearestBox('mail'))
+        ''')
+
+    def test_a_neutral_house_is_not_one_to_sell_at(self):
+        ride('''
+        F.Static.places.houses={} GetSubZoneText=function() return 'Booty Bay' end
+        fire('AUCTION_HOUSE_SHOW') fire('AUCTION_HOUSE_CLOSED') assert(not T.nearestBox('house'))
+        GetSubZoneText=function() return '' end
+        fire('AUCTION_HOUSE_SHOW') fire('AUCTION_HOUSE_CLOSED') assert(T.nearestBox('house'))
+        ''')
+
+    def test_one_saved_without_a_side_is_not_trusted(self):
+        ride('''
+        F.Static.places.houses={} P.saved().boxes={house1453=F.FarmRoute.spot(0.5,0.5)}
+        assert(not T.nearestBox('house'))
+        ''')
+
+
 class MerchantTests(unittest.TestCase):
     """Start run on a merchant leads to him as to a vein, alone or as a part of a farming run."""
 
@@ -412,6 +548,15 @@ class MerchantTests(unittest.TestCase):
         now=now+K.KNOWN+60 assert(K.state(66,2880)=='new','a month later nobody knows')
         ''')
 
+    def test_nobody_is_sent_to_a_merchant_known_not_to_sell_it(self):
+        ride(self.SELL + '''
+        local K=F.FarmStock price(2880,900,40)
+        local first=K.nearest(2880) visit(first.npc,{{id=2589,price=1}}) away()
+        assert(K.state(first.npc,2880)=='no' and K.nearest(2880).npc~=first.npc,'his window had none')
+        assert(F.Merchant.seller(2880).npc~=first.npc)
+        now=now+K.KNOWN+60 assert(K.nearest(2880).npc==first.npc,'a month later nobody knows')
+        ''')
+
     def test_a_price_that_fell_on_the_way(self):
         ride(self.SELL + '''
         N.startVisit(1302) price(785,60,40) P.forgetQuotes()
@@ -440,6 +585,17 @@ class MerchantTests(unittest.TestCase):
         local far={npc=2,name='Far',map=1436,x=0.1,y=0.9,items={785},qty={1},gain=1}
         P.toMerchant(far) local r=P.toMerchant(near) assert(r.buy[1]==near and r.buy[2]==far)
         visit(1,{{id=785,price=80,available=1}}) away() assert(T.goal().name=='Far' and r.map==1436)
+        ''')
+
+    def test_a_merchant_visited_out_of_order_is_done_with(self):
+        ride(self.SELL + '''
+        local function to(npc,map) return {npc=npc,name='M'..npc,map=map,x=0.5,y=0.5,items={785},qty={1},gain=1} end
+        local r=P.start({map=1429,what='shop',buy={to(1,1429),to(2,1436),to(3,1453)}})
+        npc=2 assert(T.wanted()[785],'the window is drawn before the run hears of it')
+        visit(2,{{id=785,price=80,available=1}}) assert(T.shop() and T.shop().kind=='stock' and r.buy[1].npc==2)
+        away() assert(#r.buy==2 and T.goal().name=='M1' and r.map==1429,T.goal().name)
+        visit(1,{{id=785,price=80,available=1}}) away() assert(T.goal().name=='M3')
+        npc=9 assert(not next(T.wanted())) visit(9,{{id=785,price=80}}) away() assert(#r.buy==1,'a stranger changes nothing')
         ''')
 
 

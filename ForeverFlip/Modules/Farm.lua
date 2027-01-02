@@ -622,32 +622,38 @@ local function observe(list, map, how)
     end
 end
 
--- Read the existing loot log once a day. New catches update the index as they arrive.
+-- Read the existing loot log once a day. New catches update the index as they arrive. The plan pauses between the days
+-- and may never come back, so the index takes effect only when all of them are read.
 function Farm.observed(rest)
     local now = dayNow()
     if now.n ~= observedDay then
-        observed, observedDay = {}, now.n
+        local found, days = {}, {}
         local function take(how, _, map, key)
             if activity[how] and key:sub(1, 2) ~= "v:" and Farm.keyID(key) then
-                observe(observed, map, how)
+                observe(found, map, how)
             end
         end
+        for day, text in pairs(Farm.saved().loot) do
+            if type(day) == "number" and day > now.n - Farm.DAYS and day < now.n and type(text) == "string" then
+                days[#days + 1] = text
+            end
+        end
+        for _, text in ipairs(days) do
+            if text:find("[sf]%d+,") then
+                eachLine(text, take)
+            end
+            if rest then
+                rest()
+            end
+        end
+        -- Today comes last, with what was caught during the pauses.
         for line in pairs(now.list) do
             local how, map, key = line:match("^([sf]),(%d+),(.+)$")
             if map then
                 take(how, nil, tonumber(map), key)
             end
         end
-        for day, text in pairs(Farm.saved().loot) do
-            if type(day) == "number" and day > now.n - Farm.DAYS and day < now.n then
-                if type(text) == "string" and text:find("[sf]%d+,") then
-                    eachLine(text, take)
-                end
-                if rest then
-                    rest()
-                end
-            end
-        end
+        observed, observedDay = found, now.n
     end
     return observed
 end
@@ -1142,9 +1148,19 @@ function Farm.runs()
     return out
 end
 
+-- The runs are kept for the whole account. One of another character takes no loot of this one: what it brought is
+-- looked for among the sales at that character's auction house.
+function Farm.mine(run)
+    return run.owner == F.Engine.owner()
+end
+
 -- What loot goes to: the run, else the visit to a dungeon.
 function Farm.job()
-    return Farm.run() or F.db.farm and Farm.here.dungeon and F.db.farm.visit or nil
+    local run = Farm.run()
+    if run and Farm.mine(run) then
+        return run
+    end
+    return F.db.farm and Farm.here.dungeon and F.db.farm.visit or nil
 end
 
 local function fresh(fields)
@@ -1174,14 +1190,16 @@ local function setAside()
     end
 end
 
--- The unfinished run with the same goal.
+-- The unfinished run of this character with the same goal.
 local function unfinished(target)
     for _, run in ipairs(Farm.runs()) do
+        local same
         if target.way then
-            if run.way == target.way then
-                return run
-            end
-        elseif not run.way and run.map == target.map and run.what == target.what then
+            same = run.way == target.way
+        else
+            same = not run.way and run.map == target.map and run.what == target.what
+        end
+        if same and Farm.mine(run) then
             return run
         end
     end
@@ -1209,7 +1227,7 @@ function Farm.start(target, limit)
     -- A run that only leads to merchants becomes a part of this one.
     local shop = s.run and s.run.what == "shop" and s.run or nil
     if shop then
-        target.buy = together(shop.buy, target.buy)
+        target.buy = together(Farm.mine(shop) and shop.buy or nil, target.buy)
         Farm.finish()
     end
     local known = not target.instead and unfinished(target)
@@ -1262,7 +1280,7 @@ end
 -- without one it is a run of its own, which ends at the auction house.
 function Farm.toMerchant(stop)
     local run = Farm.run()
-    if not run then
+    if not run or not Farm.mine(run) then
         return Farm.start({ map = stop.map, what = "shop", buy = { stop } })
     end
     run.buy = together(run.buy, { stop })
@@ -1285,8 +1303,26 @@ function Farm.pause(why)
     end
 end
 
+-- Another character goes on with a goal: that is a run of their own, and the old one waits for who began it. The
+-- merchants were chosen by the prices of one auction house, so they come along only where it is the same.
+local function takeOver(run)
+    local same = run.scope == F.Engine.scope()
+    local buy = same and run.buy and run.buy[1] and run.buy or nil
+    if run.what == "shop" and not buy then
+        return Farm.finish(run)
+    end
+    return Farm.start(
+        { map = run.map, what = run.what, way = run.way, plan = same and run.plan or nil, buy = buy },
+        run.limit and run.limit > run.secs and run.limit - run.secs or nil
+    )
+end
+
 -- `other` is a run that was set aside: the one under way takes its place there.
 function Farm.resume(other)
+    local goal = other or Farm.run()
+    if goal and not Farm.mine(goal) then
+        return takeOver(goal)
+    end
     local held = Farm.saved().held
     for i, one in ipairs(other and held or {}) do
         if one == other then
@@ -1376,7 +1412,7 @@ function Farm.stop(found)
     run.stops, run.found = run.stops + 1, run.found + (found and 1 or 0)
     run.empty = found and 0 or run.empty + 1
     run.marks = (run.marks .. (found and "1" or "0")):sub(-Farm.LAST)
-    run.log[#run.log + 1] = { floor(run.farmed), floor(Farm.total(run.loot, run.extra)) }
+    run.log[#run.log + 1] = { floor(run.farmed), floor(Farm.total(run.loot, run.extra) - (run.repairs or 0)) }
     while #run.log > Farm.LAST + 1 do
         table.remove(run.log, 1)
     end
@@ -1589,11 +1625,14 @@ function Farm.visitStep()
         visit.inside = nil
         visit.leftAt = now
     end
-    if s.run then
+    if s.run and Farm.mine(s.run) then
         return
     end
     if here.dungeon then
-        if visit and (visit.place ~= placeNow() or now - (visit.leftAt or now) > Farm.RETURN) then
+        if
+            visit
+            and (visit.place ~= placeNow() or not Farm.mine(visit) or now - (visit.leftAt or now) > Farm.RETURN)
+        then
             Farm.closeVisit(true)
             visit = nil
         end
@@ -1705,8 +1744,8 @@ function Farm.onLogin(first, reload)
         if run and not reload and first and not run.paused then
             run.paused = "left"
         end
-        if run and run.owner ~= F.Engine.owner() and not run.paused then
-            run.paused = "left"
+        if run and not Farm.mine(run) then
+            run.paused = "left" -- a pause for being away would end by itself
         end
         local visit = F.db.farm.visit
         if type(visit) == "table" and visit.inside then
@@ -1743,6 +1782,10 @@ function Farm.step(now)
             Farm.resume()
         end
         return
+    end
+    -- He knew that the bags were full. With room in them again, the next time is news.
+    if run.packed and not run.mail and C.freeReagentSlots() >= 1 then
+        run.packed = nil
     end
     run.secs = run.secs + passed
     if not Farm.onSite(run) then

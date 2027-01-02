@@ -106,31 +106,54 @@ local function count(list)
     return n
 end
 
+-- Makes room in a full list for news from `at`: what is too old to be kept goes, else the merchant nobody has told of
+-- for the longest time. False when the news is older than all of them.
+local function room(list, at)
+    local now, oldest, least = F.Engine.clock(), nil, at
+    for npc, items in pairs(list) do
+        local latest = 0
+        for _, e in pairs(items) do
+            latest = max(latest, e.at)
+        end
+        if now - latest >= S.KEEP then
+            list[npc] = nil
+        elseif latest < least then
+            oldest, least = npc, latest
+        end
+    end
+    if count(list) < S.MOST then
+        return true
+    elseif oldest then
+        list[oldest] = nil
+    end
+    return oldest ~= nil
+end
+
 -- `who` is nil for what Sync brought: `n` uploaders said it there.
 local function note(scope, npc, item, avail, at, who, n)
     local list = house(scope)
     if not list[npc] then
-        if count(list) >= S.MOST then
+        if count(list) >= S.MOST and not room(list, at) then
             return
         end
         list[npc] = {}
     end
     local e = list[npc][item]
-    if e and at < e.at and not (n and n > e.n) then
-        return
-    end
     -- Somebody else saw goods there, or saw none: the same word from two players counts.
-    local same = e and (e.avail > 0) == (avail > 0) and at - e.at < S.KEEP
+    local same = e and (e.avail > 0) == (avail > 0) and math.abs(at - e.at) < S.KEEP
     local from = same and e.from or {}
     if who then
         from[who] = true
     end
-    list[npc][item] = {
-        avail = avail,
-        at = max(at, e and e.at or 0),
-        from = from,
-        n = max(n or 0, same and e.n or 0, count(from)),
-    }
+    local players = max(n or 0, same and e.n or 0, count(from))
+    -- How many he has and when that was seen stay together, as the newest report said. Sync tells no more than the hour,
+    -- so within one hour its word stands when more players are behind it.
+    local newer = e and floor(at / 3600) - floor(e.at / 3600) or 1
+    if newer > 0 or newer == 0 and (who or n > e.n or n == e.n and at >= e.at) then
+        list[npc][item] = { avail = avail, at = at, from = from, n = players }
+    elseif same then
+        e.n = players
+    end
 end
 
 function S.save()
@@ -288,9 +311,10 @@ S.LOG = 60 -- shelves
 local function out()
     local s = Farm.saved()
     s.out = type(s.out) == "table" and s.out or {}
-    for _, field in ipairs({ "stock", "weeks", "fresh", "yields" }) do
+    for _, field in ipairs({ "stock", "hours", "fresh", "yields" }) do
         s.out[field] = type(s.out[field]) == "table" and s.out[field] or {}
     end
+    s.out.weeks = nil -- the hours of each player's own clock, which nobody could add up
     return s.out
 end
 
@@ -315,12 +339,14 @@ function S.logShelf(npc, text)
     end
 end
 
--- Seconds farmed by zone and hour of the day, kept for this week and the one before.
+-- Seconds farmed by zone and hour of the day, kept for this week and the one before. The weeks and hours are those of
+-- UTC: the file adds up players of every time zone.
 function S.spent(map, secs)
     if not map or secs <= 0 then
         return
     end
-    local weeks, n = out().weeks, week()
+    local now = F.Engine.clock()
+    local weeks, n = out().hours, floor(now / 604800)
     if type(weeks[n]) ~= "table" then
         weeks[n] = {}
         for old in pairs(weeks) do
@@ -329,7 +355,7 @@ function S.spent(map, secs)
             end
         end
     end
-    local key = map .. ":" .. tonumber(date("%H", F.Engine.clock()))
+    local key = map .. ":" .. floor(now / 3600) % 24
     weeks[n][key] = (weeks[n][key] or 0) + secs
 end
 
@@ -452,7 +478,7 @@ end
 
 -- From Sync
 -- FFM1, a line each: "S|house|merchant|hour|players|item.left:…", "P|zone|players|material|spots",
--- "H|zone|24 numbers: minutes farmed there in each hour of the day".
+-- "H|zone|24 numbers: minutes farmed there in each hour of a UTC day".
 function S.load(text)
     if type(text) ~= "string" or text:sub(1, 5) ~= "FFM1\n" then
         return false
@@ -526,7 +552,7 @@ end
 S.ENOUGH = 600 -- minutes a zone's hours are told from
 
 -- The longest stretch of hours in which a zone is farmed clearly more than usual: its first hour and the hour it
--- ends, or nil.
+-- ends by the player's own clock, or nil.
 function S.usual(map)
     local hours = S.data and S.data.hours[map]
     local sum = 0
@@ -547,7 +573,9 @@ function S.usual(map)
         end
     end
     if from then
-        return from, (from + best) % 24
+        local hour = floor(F.Engine.clock() / 3600)
+        local ahead = tonumber(date("%H", hour * 3600)) - hour % 24
+        return (from + ahead) % 24, (from + best + ahead) % 24
     end
 end
 

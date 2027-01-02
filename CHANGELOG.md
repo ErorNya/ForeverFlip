@@ -30,7 +30,8 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
   Sending your weekly totals through Sync takes a separate choice because the upload is public.
 - **A run shows the way.** Start one, and a card on the screen points to the next stop and says what your loot is worth and how much gold an hour that is. The loop fits your time and
   passes as many places as it can, because a vein comes back somewhere else in the zone. A run survives `/reload` and waits, paused, when you leave the game. The card opens in the lower
-  right corner, and once you drag it somewhere it stays there.
+  right corner, and once you drag it somewhere it stays there. Each character has runs of its own, because what was gathered sells at that character's auction house: **Resume** on another
+  character starts the same run anew, and the first one waits.
 - **A run leaves an empty stop by itself.** A zone keeps up only some of its veins at a time: Teldrassil has about 3 in 14 places, so most stops have nothing. Stand at one and gather nothing, and the
   card counts down and points at the next: 4 seconds with Find Minerals or Find Herbs on, 10 without, never in a fight or while you mine. An addon cannot read the dots of the minimap. When you
   see from afar that nothing is there, **Skip stop** goes on at once, also by its key binding. A vein you find after all takes the empty stop back.
