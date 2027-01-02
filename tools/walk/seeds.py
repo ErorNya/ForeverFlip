@@ -3,7 +3,7 @@
     python tools/walk/seeds.py <sources folder of make_places.py> <cache folder>
 
 pack.mjs keeps a small island of ground only if something lived there, and never thins away a floor that a vein or a
-creature stands on. The addon gets none of these points.
+creature stands on. The addon gets none of these points. Start it in a folder above both, as make_places.py.
 """
 
 import collections
@@ -42,4 +42,4 @@ def main(sources, cache):
 if __name__ == "__main__":
     if len(sys.argv) != 3:
         sys.exit(__doc__)
-    main(pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]))
+    main(make_places.below(sys.argv[1]), make_places.below(sys.argv[2]))

@@ -6,6 +6,9 @@ which merchant sells what.
     python tools/make_places.py forever <folder>         Data/PlacesForever.lua and Data/TradersForever.lua
     python tools/make_places.py retail <folder>          Data/PlacesRetail.lua and Data/TradersRetail.lua
 
+Start it above <folder>: one that is not inside the folder you start in is refused, so that a mistyped path cannot
+read or overwrite files elsewhere.
+
 Sources, all of them free to use in a GPLv3 addon (see NOTICE.md):
 
 - CMaNGOS classic-db (GPL-3.0): the places of veins, herbs, enemies and merchants, which veins share a place, how
@@ -28,6 +31,7 @@ import datetime
 import gzip
 import json
 import math
+import os
 import pathlib
 import re
 import sys
@@ -86,6 +90,15 @@ CLOTH_LEAST = 25  # places: fewer enemies than this are dead within a few minute
 
 
 # Sources
+
+
+def below(typed):
+    """The folder typed on the command line, when it is inside the one the command was started in."""
+    here = os.path.join(os.path.realpath(os.curdir), "")
+    folder = os.path.realpath(typed)
+    if not folder.startswith(here):
+        raise SystemExit(f"{folder} is not inside {here}. Start the command in a folder above it.")
+    return pathlib.Path(folder)
 
 
 def get(url, out):
@@ -1156,7 +1169,7 @@ def write_traders(name, people, items, head):
 def main():
     if len(sys.argv) < 3:
         raise SystemExit(__doc__)
-    what, folder = sys.argv[1], pathlib.Path(sys.argv[2])
+    what, folder = sys.argv[1], below(sys.argv[2])
     if what == "fetch":
         fetch(folder)
     elif what == "records":

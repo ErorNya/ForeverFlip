@@ -2,6 +2,7 @@
 Data/TradersForever.lua, tools/make_places.py, tools/make_merchants.py)."""
 
 import collections
+import contextlib
 import json
 import pathlib
 import sys
@@ -615,6 +616,38 @@ class SpawnGroupTests(unittest.TestCase):
         name, entries, often = found['100']
         self.assertEqual((name, often), ('Silithus - Ore', 0.5))
         self.assertEqual(dict(entries), {'324': 0.95, '2047': 0.05})
+
+
+class SourceFolderTests(unittest.TestCase):
+    """tools/make_places.py and tools/walk/seeds.py read and write only below the folder they are started in."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.top = pathlib.Path(tmp.name).resolve()
+        (self.top / 'cache' / 'farm').mkdir(parents=True)
+        (self.top / 'cache-old').mkdir()
+
+    def test_a_folder_below_the_start_is_taken_even_before_it_exists(self):
+        with contextlib.chdir(self.top / 'cache'):
+            for typed in ('farm', './farm/', 'farm/../farm', str(self.top / 'cache' / 'farm')):
+                self.assertEqual(make_places.below(typed), self.top / 'cache' / 'farm', typed)
+            self.assertEqual(make_places.below('new/one'), self.top / 'cache' / 'new' / 'one')
+
+    def test_a_folder_elsewhere_is_refused(self):
+        with contextlib.chdir(self.top / 'cache'):
+            for typed in ('..', '.', '', '../cache-old', 'farm/../../cache-old', str(self.top / 'cache-old'), str(self.top)):
+                with self.assertRaises(SystemExit, msg=typed) as refused:
+                    make_places.below(typed)
+                self.assertIn(str(self.top / 'cache'), str(refused.exception))
+
+    def test_a_link_that_leads_out_is_refused(self):
+        try:
+            (self.top / 'cache' / 'link').symlink_to(self.top / 'cache-old', target_is_directory=True)
+        except OSError as error:
+            self.skipTest(f'links need a right here: {error}')
+        with contextlib.chdir(self.top / 'cache'), self.assertRaises(SystemExit):
+            make_places.below('link')
 
 
 if __name__ == '__main__':

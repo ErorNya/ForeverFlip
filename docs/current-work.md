@@ -81,7 +81,7 @@ The maintainer gave the word to build the whole plan on 31 December, without Gat
 - This build, with the zoom, the merchants on the map on M and the measured Farm, has been in WoW Forever since 1 January, 23:59, and in Retail since 2 January, for the maintainer to check (T360 to T363 and T367).
   Since 2 January both games also have the speed changes of `main` and its fix of Undercuts (T364 to T366).
 - On 1 January the maintainer asked that the arrow does not lead into a wall, that it names the foot of a climb and the mouth of a cave, and that the map draws the way. `tools/walk` works out from the client's own
-  files where one can walk. Rebuild after a map change, in this order: `python tools/walk/seeds.py <sources> <cache>` (the sources folder of `make_places.py`), `node tools/walk/ground.mjs <game> wowf <cache>`,
+  files where one can walk. Rebuild after a map change, in this order: `python tools/walk/seeds.py <sources> <cache>` (the sources folder of `make_places.py`; start it in a folder above both), `node tools/walk/ground.mjs <game> wowf <cache>`,
   `node tools/walk/walk.mjs <cache>`, `node tools/walk/pack.mjs <cache> <game> wowf`, `stylua ForeverFlip/Data`, about a minute in all. Of the creatures of 2006, 94% in the Eastern Kingdoms and 93% in Kalimdor stand within 2 yards of a
   floor it found. Of 400 to 500 random pairs of places on each continent 97 to 99.6% have a way. Known gaps: some caves are cut off (Irontree Cavern, parts of Ironforge), then the arrow is straight; lifts, the tram and
   the portal of Teldrassil are written by hand in `links.mjs`; the loop's own lines stay straight; no way leads to another continent except by a ship or zeppelin of the same map.
@@ -124,7 +124,7 @@ The maintainer gave the word to build the whole plan on 31 December, without Gat
   split what remains. The estimates changed in 19 zones, including tin in the Wetlands from 11 to 19. These are estimates from the lists, not counts in the running game.
   `FarmTrip` uses the south-to-north order of each packed list to check finds and reports without opening every place on the continent. See `test_farm_data.py` and `test_farm_retail.py`.
 - The 1 January Forever build uses EG Link observations across 14 live builds and Polestar's vendor confirmations. Run
-  `python tools/make_places.py records <folder>` once for an older source folder, then `python tools/make_places.py forever <folder>` and format
+  `python tools/make_places.py records <folder>` (started in a folder above `<folder>`, which it refuses otherwise) once for an older source folder, then `python tools/make_places.py forever <folder>` and format
   `PlacesForever.lua` and `TradersForever.lua` with StyLua. The WowAddons download changes nightly. Keep the checked v43 extract (wowaddons.json) in the source folder. The generator rejects a different digest. The pinned revisions are in `tools/make_forever.py` and `tools/make_gather.py`.
   Of the 79 checked gathering locks, two belong to starter herbs. Farm excludes 29 Cultivation objects and 16 other containers.
   EG Link adds 2,519 positions from openings, with the player and map positions checked against each other. Approaches alone do not count.
