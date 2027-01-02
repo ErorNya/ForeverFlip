@@ -7,6 +7,7 @@ from test_ui_pages import UNDERCUTS, run
 
 # `cloth` is an undercut commodity (2 units of a rival at 2g), its price just read by a search.
 ORDER = UNDERCUTS + r'''
+emptyIsNil = true
 local function open(id)
     for _, r in ipairs(shownRows(UI.undercutTable)) do
         if r.plan.auction.auctionID == id then r:Click() end

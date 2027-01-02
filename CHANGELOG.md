@@ -54,6 +54,8 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
   now goes in the short form that Forever Flip 0x38 and newer read, and only the sender needs this update. A house of 52,000 items is about 2,430 messages: 40 minutes to a
   guild, a group or the realm channel, and 16 to one player. Players with 0x37 or older cannot receive a house this large. When nobody takes the scan, the message now
   says whether they declined it or nobody answered.
+- **Buy out on Undercuts shows its price and its next step.** While a buy-out ran, the page stopped with an error halfway, so the main button kept its old words and
+  never showed the price to confirm. This came with 0x40b and touched every buy-out in the Modern and Warcraft looks.
 - **Analytics names everything you sold in the last 30 days.** Earned by item, My results and the hours of When things sell were read from the journal, which keeps
   500 entries, and posts alone can fill it in a busy week. A sale that leaves the journal now keeps its item, units, money and hour for 30 days. Sales that left
   it before this version cannot be brought back, so a day from before can still have a bar and no items.
@@ -73,6 +75,7 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 - `tests/test_page_cost.py` counts the Lua steps and calls of a redraw of Deals, the Advisor and Buy, so a change that makes one of them dear fails a test. On a made-up house with 2,600 deals
   the plan went from 1.73 to 1.20 million steps (12.8 to 5.5 ms), Deals from 2.36 to 2.02 million (9.8 to 8.4 ms) and an open Best buys without news from 1.77 to 0.04 million.
+- The simulated client gives nil for an empty font string, as the game does, when a test sets `emptyIsNil`. The buy-out tests set it.
 - `Deals.advise` judges the auctions open on Buy with `Deals.evaluate` and lists nothing. `Market.flipAt`, `Market.convert`, `Market.listVerdict` and `Market.endingLead` are
   pure and have tests with figures worked out by hand.
 - `Data/Levellers.lua` is written by `tools/make_levelling.py`, which `tools/make_static.py` runs, from the recipes a trainer teaches everyone or a merchant sells.

@@ -2799,7 +2799,9 @@ local function orderDetails(step, said)
     local resale = gain and (gain < 0 and UI.theme.minus() or "") .. U.noteMoney(math.abs(gain))
     tiles[4]:set(U.tileMoney(job.resell), nil, gain and string.format(L("%s on resale if sold"), resale))
     for _, tile in ipairs(tiles) do
-        said[#said + 1] = tile.label:GetText() .. "    " .. tile.value:GetText() .. "    " .. tile.sub:GetText()
+        -- A tile without a note: the game gives nil for an empty text.
+        local note = tile.sub:GetText() or ""
+        said[#said + 1] = tile.label:GetText() .. "    " .. tile.value:GetText() .. "    " .. note
     end
     said[#said + 1] = step.hint
 end

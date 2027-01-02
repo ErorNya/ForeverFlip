@@ -183,7 +183,12 @@ function nextFrame()
         end
     end
 end
+-- The game gives nil for an empty font string, though its documentation promises a text. Here only when a
+-- test sets `emptyIsNil`, because many tests compare such a text with "".
 function methods:GetText()
+    if emptyIsNil and self.kind == "FontString" and self.text == "" then
+        return nil
+    end
     return self.text
 end
 function methods:SetEnabled(v)

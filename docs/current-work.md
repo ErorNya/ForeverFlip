@@ -67,6 +67,10 @@ Four reports two players made on Discord on 31 December. The maintainer asked to
   house. The longest frame while a made-up house of 60,000 items is written was 12.6 ms there, and 10 ms for 44,000. Not checked in the game. T273 to T358 are taken by
   the branch `ff-farm`.
 
+- Undercuts stopped with "attempt to concatenate a nil value" while a buy-out ran (T364), found on 2 January 2027 as two errors of 30 and 31 December in the maintainer's Retail
+  save. `orderDetails` joined the texts of each tile, and the game gives nil for a tile without a note. The simulated client gave "", so the tests passed. The
+  page is the same on Forever. 0x40b has the fault. Not checked in the game.
+
 ### From the study of nine auction videos
 
 The maintainer approved the plan of 31 December (`docs/plans/ff-videos-plan-2026-12-31.md` in the workspace, outside this repository), and it was built the same day on the
