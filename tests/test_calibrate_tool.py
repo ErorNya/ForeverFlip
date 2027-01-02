@@ -5,7 +5,7 @@ import io
 import pathlib
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 
 from test_unread_records import compressed
 
@@ -60,6 +60,14 @@ class CalibrateToolTests(unittest.TestCase):
         self.assertAlmostEqual(sale['items'][789]['regionSoldPerDay'], 14.895)
         self.assertAlmostEqual(sale['items'][789]['regionSalePercent'], 0.331)
         self.assertNotIn(791, sale['items'])  # an item string with bonus IDs is not a plain item
+
+    def test_a_missing_tsm_file_is_named_before_any_work(self):
+        said = io.StringIO()
+        with self.assertRaises(SystemExit) as stop, redirect_stderr(said):
+            self.cal.main(['--save', str(self.save), '--tsm', str(self.tsm.with_name('gone.lua'))])
+        self.assertEqual(stop.exception.code, 2)
+        self.assertIn('gone.lua', said.getvalue())
+        self.assertIn('TSM 4.15.16', said.getvalue())
 
     def test_an_item_without_own_sales_but_selling_in_the_region_is_counted_as_cold(self):
         scope, rows = self.cal.addon_estimates(self.cal.load_addon(self.save), None)

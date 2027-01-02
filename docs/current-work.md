@@ -57,7 +57,7 @@ The maintainer gave the word to build the whole plan on 31 December, without Gat
   overlap gets its zone from the five nearest named spots of AllTheThings (28% were wrong, now 0.6%); merchants stand where the old databases have them when AllTheThings shows the cities
   of a later expansion; of two counts of a limited good the smaller is used; rich thorium needs 275, the small vein 245; the second list of merchants (`Data/Merchants.lua`) is gone, and Buy
   materials, Crafting and Farm read one; `Data/NoDisenchant.lua` comes from the client's own flag. `tests/test_farm_data.py` holds these. The client's locks 1124 and 4170 confirm 300 for
-  Demonsage, Marefoil and Heavy Thorium. `Data/Suffixes.lua` is still of build 71091.
+  Demonsage, Marefoil and Heavy Thorium. `Data/Suffixes.lua` was made from build 71091 and compared with 71619 on 2 January: all 345 endings are the same.
 - Later on 1 January the card told the maintainer at Melea in Darnassus that her goods are not sold there. They are. The addon read her window before the client had loaded the goods, and it also
   said "not sold" where the gain had only fallen below the least worth a line. Now it reads again until every row is known, a filter in the window or a limited good that has sold out is no proof, and a
   price that fell has a sentence of its own. Old "not sold" notes in saved data are ignored, because nobody can tell which of them were wrong.
@@ -153,6 +153,17 @@ The maintainer gave the word to build the whole plan on 31 December, without Gat
     the new way once Sync's main branch is pushed.
 - No migration was needed: `F.db.farm` and `F.db.stock` are new tables.
 - The farm assistant on the site comes after the first version, as agreed.
+
+## From TSM's changes since WoW Forever, 2 January, not released
+
+On 2 January the maintainer asked to compare every change of TradeSkillMaster since 4 November with Forever Flip, and then to fix and add what is worth it. The comparison is
+`docs/research/tsm-changes-2027-01-02.md` in the workspace. TSM is all rights reserved: its changelog was read, nothing of its code or data was taken.
+
+- Blue items up to item level 20 have no disenchant table (T378). The client keeps them in groups 335 to 338 of `ItemDisenchantLoot`, apart from 21 to 25, and Classic's shard is not confirmed for them. `site/destroy.py`
+  has the same change in the working folder and is not deployed. The table can come back once the results of T378 are in.
+- Stock, cooldowns and Farm's goods count the characters who sell at the same house (T382). Analytics still shows both factions, because those are results.
+- Part-sold auctions (T379), quality ranks in letters (T380), the warband bank (T381), durations per client build (T193), the run card in combat (T383), the lock of the windows (T384). None of it is checked in the game.
+- Left out on purpose: cancelling an undercut auction whose repost would fall under the floor. It loses the deposit, and Post does not put the item back below the floor. **Cancel auction** does it by hand.
 
 ## After 0x40b, not released
 

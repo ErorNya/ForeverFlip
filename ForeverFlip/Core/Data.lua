@@ -106,6 +106,7 @@ D.DEFAULTS = {
     safeColors = false, -- good and bad in blue and orange instead of green and red
     winterLook = true, -- 25 December to 4 January: snow on the coin and one greeting (Season.lua)
     windowEdgeDock = true, -- allow the main window to tuck behind a screen edge like TSM
+    windowLock = false, -- a drag moves no window
     startTab = "codex",
     logTabMade = false, -- the tab was made once; a closed tab is not made again by itself
     -- A whole vendor deal must bring 10 silver and 5% (Market.THRESHOLDS): smaller ones cost more
@@ -146,6 +147,7 @@ D.DEFAULTS = {
     farmSmall = false, -- its one-line form
     farmPlace = false, -- { x, y } from the middle of the screen, once it was moved
     farmLock = false, -- the card stays where it is
+    farmCombat = false, -- the card hides in a fight
     farmWorld = "both", -- on the game's world map: "both" (all), "ore", "herb", "shop", "run" (its stops alone) or "off"
     farmDots = "run", -- on the minimap, the same choices without "shop"
     farmCan = true, -- only what the player's skill can gather

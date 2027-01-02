@@ -37,9 +37,6 @@ ForeverFlip.classicWindow(function()
 
         w:SetFrameStrata("HIGH")
         w:SetClampedToScreen(true)
-        w:EnableMouse(true)
-        w:SetMovable(true)
-        w:RegisterForDrag("LeftButton")
         local portrait = rawget(w, "PortraitContainer")
         if portrait and portrait.portrait then
             UI.common.coin(portrait.portrait)
@@ -56,12 +53,10 @@ ForeverFlip.classicWindow(function()
         w.close:SetScript("OnClick", function()
             w:Hide()
         end)
-        w:SetScript("OnDragStart", w.StartMoving)
-        w:SetScript("OnDragStop", function(self)
-            self:StopMovingOrSizing()
-            local x, y = self:GetLeft(), self:GetTop()
-            if x and y and self.remember then
-                F.db.settings[self.remember] = { x = x, y = y }
+        UI.dragBy(w, w, function()
+            local x, y = w:GetLeft(), w:GetTop()
+            if x and y and w.remember then
+                F.db.settings[w.remember] = { x = x, y = y }
             end
         end)
         UI.skin("window", w)

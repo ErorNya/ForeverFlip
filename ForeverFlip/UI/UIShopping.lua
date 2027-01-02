@@ -1132,7 +1132,7 @@ local function bagNames()
         end
     end
     table.sort(list, function(a, b)
-        return a.name < b.name
+        return U.nameBefore(a.name, b.name)
     end)
     return list
 end
@@ -1157,7 +1157,7 @@ local function found()
         end
     end
     local function byName(a, b)
-        return a.name < b.name
+        return U.nameBefore(a.name, b.name)
     end
     table.sort(first, byName)
     table.sort(inside, byName)

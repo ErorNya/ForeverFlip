@@ -1414,16 +1414,16 @@ function C.restockNeeds(list)
     return needs
 end
 
--- The crafts with a cooldown of every character on this realm, the first to be ready first:
+-- The crafts with a cooldown of every character who sells at this auction house, the first to be ready first:
 -- { id, name, who (nil: the one playing), left = seconds, 0 when ready, profit }. Recipes that wait
 -- for the same moment share one cooldown (transmutes do), so only the best of them is listed; those
 -- never seen running count as one too, because nothing tells yet which of them share.
 function C.cooldowns()
-    local mine, prefix = F.Engine.owner(), F.Engine.realmName() .. "-"
+    local mine = F.Engine.owner()
     local now, history = F.Engine.clock(), F.Data.market(F.db, F.Engine.scope()).history
     local ctx, prices, out = C.context(), {}, {}
     for owner, c in pairs(F.db.chars) do
-        if owner:sub(1, #prefix) == prefix then
+        if F.Engine.sharesGoods(owner, c) then
             local groups = {}
             for id, ready in pairs(c.cooldowns or {}) do
                 local r = c.recipes[id]
@@ -1696,10 +1696,10 @@ function C.settle(all)
     bookKnown(all)
 end
 
--- Units of an item the player already has, in the bags, the bank and the mail (the bank and the
+-- Units of an item the player already has, in the bags, the bank, the warband bank and the mail (the banks and the
 -- mail as last seen); `bagsOnly`: in the bags.
 function C.have(id, bagsOnly)
-    local n = F.Compat.itemCount(id, not bagsOnly)
+    local n = F.Compat.itemCount(id, not bagsOnly, not bagsOnly)
     local stock = not bagsOnly and F.db and F.Engine.char().stock
     return n + (stock and stock.mail and stock.mail[id] or 0)
 end

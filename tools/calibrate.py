@@ -590,6 +590,9 @@ def main(argv: list[str] | None = None) -> int:
     a = p.parse_args(argv)
     if a.quantity < 1:
         p.error("--quantity must be positive")
+    if a.tsm and not a.tsm.is_file():
+        p.error(f"{a.tsm} is missing. TSM 4.15.16 removes TradeSkillMaster_AppHelper and its AppData.lua, "
+                "so pass a copy saved before that update")
     save = a.save or default_save()
     if not save or not save.is_file():
         print("no Forever Flip saved data found; pass --save")

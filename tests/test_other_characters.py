@@ -67,6 +67,52 @@ class HoldersTests(unittest.TestCase):
         assert(not said:find('other characters',1,true),said)''')
 
 
+class HouseTests(unittest.TestCase):
+    """Goods count only where they can be sold: mail does not reach the other faction, connected realms do share."""
+
+    def test_the_other_faction_of_a_forever_house_is_left_out(self):
+        run(HOLD + """local function alt(name) return F.Data.char(F.db,realm..'-'..name) end
+        assert(F.Compat.caps.factionHouses and UnitFactionGroup('player')=='Alliance')
+        alt('Mira').profile={faction='Alliance'}
+        alt('Lasqa').profile={faction='Horde'}
+        local o=A.others(10)
+        assert(#o==1 and o[1][1]=='Mira','the Horde character is not named')
+        alt('Lasqa').profile=nil
+        assert(#A.others(10)==2,'a character whose faction is not known yet still counts')
+        alt('Lasqa').homeScope=realm..'-Horde'
+        assert(#A.others(10)==1,'its home auction house tells the faction too')
+        local rows=A.countWarehouse()
+        assert(#rows==1 and rows[1].total==524 and rows[1].owners.Mira==24 and not rows[1].owners.Lasqa,rows[1].total)
+        assert(F.Farm.holding(10,'c:10')==524,F.Farm.holding(10,'c:10'))
+        local rows={['1']={key='c:10',qty=3,expires=now+900}}
+        alt('Mira').ownedSnapshots={[realm..'-Alliance']={rows=rows}}
+        alt('Lasqa').ownedSnapshots={[realm..'-Horde']={rows=rows}}
+        assert(F.Trade.listedUnits()[10]==3,'what the Horde character has on sale is no stock here')""")
+
+    def test_retail_counts_both_factions_and_connected_realms(self):
+        run(HOLD + """F.Compat.caps.factionHouses=false
+        F.Data.char(F.db,realm..'-Lasqa').profile={faction='Horde'}
+        F.Data.char(F.db,"Twin Peak's-Mira").stock={bags={[10]=7}}
+        assert(#A.others(10)==2)
+        GetAutoCompleteRealms=function() return {realm:gsub('%s',''),"TwinPeak's"} end
+        local o=A.others(10)
+        assert(#o==3 and o[3][1]=="Mira-Twin Peak's" and o[3][2]==7,o[3] and o[3][1])
+        local rows=A.countWarehouse()
+        assert(rows[1].total==547 and rows[1].owners["Mira-Twin Peak's"]==7 and rows[1].owners.Mira==24,rows[1].total)""")
+
+    def test_analytics_adds_the_characters_of_connected_realms(self):
+        run(HOLD + """F.Compat.caps.factionHouses=false
+        local An,day=F.Analytics,F.Util.localDay(now)
+        local far="Twin Peak's-Mira"
+        F.Data.char(F.db,far)
+        F.db.gold={[F.Engine.owner()]={[day]=100},[far]={[day]=40},['Elsewhere-Zed']={[day]=9}}
+        assert(#An.characters(true)==4 and An.realm(7,now).gold==100)
+        GetAutoCompleteRealms=function() return {realm,"Twin Peak's"} end
+        assert(#An.characters(true)==5 and An.realm(7,now).gold==140)
+        assert(#An.characters(far)==1 and An.characters(far)[1].name=="Mira-Twin Peak's")
+        assert(An.goldDays(1,now)[1].gold==140)""")
+
+
 class ToolTests(unittest.TestCase):
     """A Mining Pick sells for about what a merchant pays, so Sell all and the letter took the only one."""
     PICK = SETUP + '''local F,T=ForeverFlip,ForeverFlip.Trade

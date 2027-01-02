@@ -621,18 +621,13 @@ local function buildHeader(win)
     head:SetPoint("TOPLEFT", win, "TOPLEFT", 0, 0)
     head:SetPoint("TOPRIGHT", win, "TOPRIGHT", 0, 0)
     head:SetHeight(W.HEAD)
-    head:EnableMouse(true)
-    head:RegisterForDrag("LeftButton")
-    head:SetScript("OnDragStart", function()
-        if W.menu then
-            W.menu:Hide()
-        end
-        win:StartMoving()
-    end)
-    head:SetScript("OnDragStop", function()
-        win:StopMovingOrSizing()
+    UI.dragBy(win, head, function()
         if not W.keepReachable() then
             savePlace(win)
+        end
+    end, function()
+        if W.menu then
+            W.menu:Hide()
         end
     end)
     head:SetScript("OnMouseUp", function(_, mouseButton)

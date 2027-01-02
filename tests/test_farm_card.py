@@ -250,6 +250,21 @@ class CardTests(unittest.TestCase):
         F.db.settings.farmLock=false F.Engine.emit('farmRun') assert(mouse==true)
         ''')
 
+    def test_a_fight_hides_it_while_the_run_goes_on(self):
+        card('''
+        begin()
+        local w,fighting=card(),false
+        InCombatLockdown=function() return fighting end
+        fire('PLAYER_REGEN_DISABLED') fighting=true F.Engine.emit('farmRun')
+        assert(w:IsShown(),'it stays unless the player asks')
+        fighting=false fire('PLAYER_REGEN_ENABLED')
+        F.db.settings.farmCombat=true
+        -- The game tells of the fight a moment before it locks the frames.
+        fire('PLAYER_REGEN_DISABLED') assert(not w:IsShown(),'out of the way at once')
+        fighting=true F.Engine.emit('farmTick') assert(not w:IsShown() and F.Farm.run(),'the run goes on')
+        fighting=false fire('PLAYER_REGEN_ENABLED') assert(w:IsShown(),'and it is back')
+        ''')
+
     def test_the_right_button_passes_through_outside_combat(self):
         card('''
         begin()

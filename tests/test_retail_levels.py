@@ -269,6 +269,20 @@ class OldSaves(unittest.TestCase):
         assert(#c.listings==1 and c.listings[1].key==LOW and c.listings[1].open==1,c.listings[1].key)""")
 
 
+class Stock(unittest.TestCase):
+    def test_materials_in_the_warband_bank_are_not_bought_again(self):
+        # Crafting takes them from there, so they are as good as in the bank.
+        run(RETAIL + """local C=F.Crafting
+        C_Item.GetItemCount=function(id,bank,uses,reagent,account)
+            assert(not uses,'charges are not units')
+            return 3+(bank and 20 or 0)+(reagent and 100 or 0)+(account and 1000 or 0)
+        end
+        assert(C.have(10)==1123 and C.have(10,true)==3,C.have(10))
+        assert(F.Compat.itemCount(10,true)==23,'what one character may carry leaves them out')
+        GetBuildInfo=function() return '1.60.1','71619','Dec 9 2026',16001 end
+        assert(C.have(10)==23,'WoW Forever has no such banks')""")
+
+
 class Trades(unittest.TestCase):
     def test_a_purchase_for_every_level_is_stock_of_the_level_bought(self):
         run(SCAN + """local D,T=F.Deals,F.Trade
@@ -295,6 +309,39 @@ class Trades(unittest.TestCase):
         local sold=c.journal[#c.journal]
         assert(sold.kind=='sell' and sold.key==HIGH,tostring(sold.key))
         assert(c.positions[LOW] and not c.positions[HIGH])""")
+
+    def test_a_sale_mail_goes_to_the_quality_rank_with_that_price(self):
+        # Two ranks of one reagent are two items with one name, and the mail gives the name alone.
+        for order in ('rank(10,100) rank(11,300)', 'rank(11,300) rank(10,100)'):
+            with self.subTest(order=order):
+                run(RETAIL + """local c=F.Engine.char()
+                local function rank(id,price)
+                    c.listings[#c.listings+1]={key='c:'..id,name='Mycobloom',price=price,open=5,qty=5,at=now-60}
+                    c.positions['c:'..id]={name='Mycobloom',qty=5,cost=price*4}
+                end
+                """ + order + """
+                F.Trade.onInvoice({item='Mycobloom',count=5,bid=1500,cut=75})
+                local sold=c.journal[#c.journal]
+                assert(sold.key=='c:11' and sold.amount==1425 and sold.profit==225,sold.key..' '..sold.profit)
+                assert(c.positions['c:10'].qty==5 and not c.positions['c:11'])
+                assert(c.listings[1].open+c.listings[2].open==5)""")
+
+    def test_a_returned_post_is_taken_off_the_rank_in_the_letter(self):
+        run(RETAIL + """local c=F.Engine.char()
+        for _,id in ipairs({10,11}) do
+            c.listings[#c.listings+1]={key='c:'..id,name='Mycobloom',price=100,open=5,qty=5,deposit=50,at=now-60}
+        end
+        function GetInboxItemLink() return '|cffffffff|Hitem:11|h[Mycobloom]|h|r' end
+        inbox={{sender='Auction House',subject='Auction expired: Mycobloom (5)',items=1}}
+        fire('MAIL_SHOW');fire('MAIL_INBOX_UPDATE')
+        F.Mail.record(1)
+        assert(c.listings[1].open==5 and c.listings[2].open==0,c.listings[1].open)
+        assert(c.journal[#c.journal].kind=='expired' and c.journal[#c.journal].key=='c:11')
+        -- A rank posted elsewhere takes nothing off the one posted here.
+        F.Trade.onFailedPost('Mycobloom',5,'|cffffffff|Hitem:12|h[Mycobloom]|h|r')
+        assert(c.listings[1].open==5 and c.journal[#c.journal].key==nil)
+        F.Trade.onFailedPost('Mycobloom',5)
+        assert(c.listings[1].open==0,'a letter without a link goes by its name')""")
 
 
 PACK = RETAIL + r"""

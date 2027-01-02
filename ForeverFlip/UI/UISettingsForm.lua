@@ -311,6 +311,11 @@ Form.SWITCHES = {
         "Items you can own only a few of",
         "A deal holds no more of a unique item than this character can still carry. The rest could not be taken out of the mail.",
     },
+    windowLock = {
+        "Lock the windows",
+        "A drag does not move them",
+        "Forever Flip's windows stay where you put them. The Farm run card has its own lock in Settings > Farm.",
+    },
     farmPanel = {
         "Show the run card",
         "On the screen while a run is on",
@@ -325,6 +330,11 @@ Form.SWITCHES = {
         "Lock the card",
         "It cannot be dragged by accident",
         "Off: drag the card by any part of it. On: clicks go through it to the world.",
+    },
+    farmCombat = {
+        "Hide the card in combat",
+        "It comes back after the fight",
+        "The run goes on and counts your loot while the card is hidden.",
     },
     farmSkip = {
         "Leave empty stops by itself",

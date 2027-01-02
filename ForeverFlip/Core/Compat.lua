@@ -110,8 +110,9 @@ end
 local defaults = { forever = { 2, 8, 24 }, retail = { 12, 24, 48 } }
 local active, confirmed, tried = {}, nil, {}
 -- Called at setup and on a few lifecycle events if the client's labels loaded late.
--- A saved result is per client family, survives a patch or locale change, and is
--- independent of the player's preferred duration. Never save a fallback.
+-- A saved result is per client family and independent of the player's preferred duration.
+-- Each game build is read once, because a patch can change the hours. Labels that cannot
+-- be read leave the saved hours. Never save a fallback.
 function C.readAuctionHours(settings, event)
     if settings and confirmed == settings then
         return active
@@ -122,9 +123,12 @@ function C.readAuctionHours(settings, event)
     if settings and U.finite(interface) and interface > 0 and interface == math.floor(interface) then
         local slots = settings.auctionDurations
         local saved = type(slots) == "table" and slots[family]
+        local build = C.clientBuild()
         if validDurations(saved) then
-            d, confirmed = saved, settings
-        elseif not event or not tried[event] then
+            d = saved
+            confirmed = saved.build == build and settings or nil
+        end
+        if confirmed ~= settings and (not event or not tried[event]) then
             if event then
                 tried[event] = true
             end
@@ -134,6 +138,7 @@ function C.readAuctionHours(settings, event)
                     slots = {}
                     settings.auctionDurations = slots
                 end
+                labels.build = build
                 slots[family] = labels
                 d, confirmed = labels, settings
             end
@@ -479,10 +484,17 @@ function C.realmKey(name)
 end
 
 -- The realms connected to the player's: they share one auction house. Keys as C.realmKey, the
--- player's own realm included; just the own realm without the connected-realm list.
+-- player's own realm included; just the own realm without the connected-realm list. Read once a frame, because the
+-- lists of other characters ask for every one of them. Do not write into the answer.
+local connected = {}
 function C.connectedRealms()
-    local set = {}
     local own = C.realmKey(GetRealmName and GetRealmName())
+    local at, ask = GetTime and GetTime(), GetAutoCompleteRealms
+    if at and connected.at == at and connected.own == own and connected.ask == ask then
+        return connected.set
+    end
+    local set = {}
+    connected.at, connected.own, connected.ask, connected.set = at, own, ask, set
     if own then
         set[own] = true
     end
@@ -812,15 +824,16 @@ function C.cosmetic(id)
 end
 
 -- Units of an item the player has: in the bags, and with `bank` the bank too (as last seen); 0
--- when unknown.
-function C.itemCount(id, bank)
+-- when unknown. `shared`: with Retail's reagent and warband banks, from which a craft takes its materials.
+function C.itemCount(id, bank, shared)
     -- The documented form takes the item as ItemInfo (an ID is accepted); the bare GetItemCount is
     -- its deprecated fallback, kept for a client that does not have C_Item.
     local count = documented(C_Item, "GetItemCount", GetItemCount)
     if not count then
         return 0
     end
-    local ok, n = pcall(count, id, bank)
+    shared = shared and C.isRetail() or false
+    local ok, n = pcall(count, id, bank, false, shared, shared)
     return ok and U.finite(n) and n or 0
 end
 

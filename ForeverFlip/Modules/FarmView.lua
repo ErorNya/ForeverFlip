@@ -1323,7 +1323,7 @@ function V.zones(map)
         if a.shown ~= b.shown then
             return a.shown > b.shown
         end
-        return a.name < b.name
+        return U.nameBefore(a.name, b.name)
     end)
     worldData = { key = key, list = list }
     return list

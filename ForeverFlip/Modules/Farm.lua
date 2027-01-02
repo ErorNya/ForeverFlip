@@ -864,10 +864,9 @@ end
 local PLACES = { "bags", "bank", "mail" }
 function Farm.holding(id, key)
     local units = key and F.Trade.onSale(key) or 0
-    local realm = F.Engine.realmName()
     local all = F.AH.isRetail() and key and key:sub(1, 2) == "c:"
     for owner, c in pairs(F.db.chars or {}) do
-        local mine = type(owner) == "string" and (all or owner:sub(1, #realm + 1) == realm .. "-")
+        local mine = all or F.Engine.sharesGoods(owner, c)
         local stock = mine and type(c) == "table" and type(c.stock) == "table" and c.stock
         for _, place in ipairs(stock and PLACES or {}) do
             units = units + max(0, tonumber(stock[place] and stock[place][id]) or 0)

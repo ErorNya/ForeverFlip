@@ -118,6 +118,8 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
   **Profit** shows what the day brought, with a loss hanging under the line, and **Sold** how many units went, at auction and to merchants. Point at a day for
   its figures, or click it to see what was sold. It only had the hours of the day before, added up over the whole period, so 7 days looked the same as Today.
   The hours are still there under **By hour**. The Classic 3.5 look had the profit of each day already.
+- **The run card can stay out of your fights.** Turn on **Hide the card in combat** in **Settings > Farm**, and the card goes away when a fight starts and comes back after it. The run goes on meanwhile.
+- **Lock the windows, so a drag does not move them.** The switch is in **Settings > Interface** and holds every Forever Flip window where you put it.
 
 ### Fixed
 
@@ -155,6 +157,17 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
   a merchant always has now counts at his listed price, less your discount.
 - **The "?" on Buy materials points to the nearest merchant.** It knew six merchants in the capitals. Now it takes the closest one on Farm's list, and one you visited yourself stands before it.
 - **Spring Circlet and 116 soulbound items are no longer offered for disenchanting.** The game refuses them, and the list the addon came with was of an older build.
+- **Blue items up to item level 20 no longer look worth disenchanting.** Forever Flip counted a Small Glimmering Shard for each, as in Classic. WoW Forever keeps these items in groups of their own, and nobody
+  has confirmed what they give, so a deal could ask too much. They have no value now until you have disenchanted 15 alike yourself. Then your own results count.
+- **On WoW Forever, characters of the other faction no longer count as your stock.** What a Horde character holds stood in the tooltip and in Warehouse of an Alliance one, though the two sell at different auction
+  houses. Their crafting cooldowns and the goods Farm counts are apart now too. On Retail it is the other way round: characters of connected realms share one auction house, so they now count together.
+- **On Retail a sale goes to the quality you sold.** The mail names only the item, so of two qualities with one name the journal could book the cheaper one. It now takes the one posted at the price that was paid. An
+  auction that comes back unsold is matched by the item in the letter.
+- **An auction that sold in part can still be cancelled.** My auctions can list it twice, the sold part and the rest. **Cancel auction** could land on the sold part and stay grey. It takes the rest now, and a
+  cancel is no longer undone because a part was sold before it.
+- **Crafting on Retail counts the materials in your warband bank.** The game takes them from there, and Forever Flip told you to buy them.
+- **The posting durations are read again after each game update.** They were read once and kept, so a change by Blizzard would have gone unnoticed.
+- **Names are sorted without regard to capital letters** in Buy, Sell, the merchant window and the Advisor.
 
 ### Changed
 
@@ -176,6 +189,10 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ### Development
 
+- `Engine.sharesGoods` says which characters sell at the same auction house, and `Engine.isNeighbour` which share the realm. Stock uses the first and Analytics the second.
+  `Trade.ownedAuction` finds an auction by its number and prefers the part still on sale. `UI.dragBy` moves every window and holds the lock.
+- `tools/calibrate.py` says so when the file for `--tsm` is missing, because TSM 4.15.16 removes `TradeSkillMaster_AppHelper`.
+- `Data/Suffixes.lua` was compared with the client of build 71619: all 345 endings are the same.
 - `tools/make_places.py` writes the lists of places and merchants from CMaNGOS classic-db, VMaNGOS, AllTheThings and players' recordings, with WoW Forever loops worked out beforehand by the addon's own
   `FarmRoute.lua`. `tools/make_gather.py` reads VoidLayer reports and the profession data for each game. `tools/make_seen.py` reads the recordings, `tools/make_forever.py` checks EG Link and Polestar, `tools/make_merchants.py` decides which merchant of WoW Forever counts as proved and `tools/make_retail.py` which one of Retail.
   `tools/make_prices.py` works out what clothes and weapons cost, because the price in Retail's item table is the one from before the levels were pressed together. `Modules/FarmAddons.lua` reads the other addons in slices, 88 ms in all for Questie's list.

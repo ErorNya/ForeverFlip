@@ -55,7 +55,6 @@ end
 local function drop()
     local window = ProfessionsFrame
     panel.moving = false
-    panel:StopMovingOrSizing()
     panel:SetUserPlaced(false) -- the settings keep the place, not the game's own layout file
     local scale, left, right = scaleTo(window), panel:GetLeft(), panel:GetRight()
     local from, to = window:GetLeft() * scale, window:GetRight() * scale
@@ -79,12 +78,9 @@ local function shell()
     w.nameText:SetPoint("RIGHT", w, "RIGHT", -40, 0)
     w.nameText:SetJustifyH("LEFT")
     w.nameText:SetWordWrap(false)
-    w:SetMovable(true)
     w.head = CreateFrame("Frame", nil, w)
     w.head:SetPoint("TOPLEFT", w, "TOPLEFT", 0, 0)
     w.head:SetPoint("BOTTOMRIGHT", w, "TOPRIGHT", -34, -36)
-    w.head:EnableMouse(true)
-    w.head:RegisterForDrag("LeftButton")
     w.close = UI.closeControl(w)
     w.close:SetPoint("TOPRIGHT", w, "TOPRIGHT", -4, -4)
     return w, 40
@@ -110,11 +106,9 @@ end
 local function build()
     local w, y = shell()
     w.title, w.values, w.moving = w.nameText, {}, false
-    w.head:SetScript("OnDragStart", function()
+    UI.dragBy(w, w.head, drop, function()
         w.moving = true
-        w:StartMoving()
     end)
-    w.head:SetScript("OnDragStop", drop)
     w.head:SetScript("OnMouseUp", function(_, mouse)
         if mouse == "RightButton" then
             F.db.settings.professionPanelAt = nil

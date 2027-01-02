@@ -254,7 +254,7 @@ function UI.common.merchantSaleTip(owner)
         if a.price ~= b.price then
             return a.price > b.price
         end
-        return a.name < b.name
+        return U.nameBefore(a.name, b.name)
     end)
     local shown = #goods > SALE_LINES and SALE_LINES - 1 or #goods
     local rest = total

@@ -594,13 +594,12 @@ ForeverFlip.classicWindow(function()
         UI.auctionText:SetPoint("TOPRIGHT", bar, "TOPRIGHT", -8, -20)
         UI.auctionText:SetWordWrap(false)
         UI.cancelAuction = button(bar, "Cancel auction", 140, function()
-            for _, a in ipairs(F.Trade.owned) do
-                if a.auctionID == UI.ownedSelected then
-                    -- A busy way was refused without a word; the button stays on (T.wayShown).
-                    local _, why = F.Trade.cancelClick(a)
-                    if why then
-                        F.Engine.notify(why)
-                    end
+            local a = F.Trade.ownedAuction(UI.ownedSelected)
+            if a then
+                -- A busy way was refused without a word; the button stays on (T.wayShown).
+                local _, why = F.Trade.cancelClick(a)
+                if why then
+                    F.Engine.notify(why)
                 end
             end
         end)
@@ -618,11 +617,9 @@ ForeverFlip.classicWindow(function()
         -- A real search of the selected auction's item: Check all answers an item nobody else sold at
         -- the last scan from that scan, this asks the server now.
         UI.searchOwned = button(bar, "Search", 80, function()
-            for _, a in ipairs(F.Trade.owned or {}) do
-                if a.auctionID == UI.ownedSelected and a.key and not a.sold then
-                    F.Trade.checkPrice(a.key)
-                    break
-                end
+            local a = F.Trade.ownedAuction(UI.ownedSelected)
+            if a and a.key and not a.sold then
+                F.Trade.checkPrice(a.key)
             end
             UI.refreshAuctions()
         end)
@@ -1108,6 +1105,7 @@ ForeverFlip.classicWindow(function()
             return ({ nameOf(a.key or "", a.link), a.qty, a.price, cheapest, rank, a.timeLeft })[column]
         end)
         local selected, undercut = nil, 0
+        local asked = F.Trade.ownedAuction(UI.ownedSelected)
         for i, r in ipairs(UI.auctionTable.rows) do
             local a = owned[i]
             if a and a.away then
@@ -1152,7 +1150,7 @@ ForeverFlip.classicWindow(function()
                 -- Of a sold auction: until the mail with its gold.
                 local left = a.timeLeft and UI.duration(a.timeLeft) or a.sold and "" or "-"
                 r.cols[5]:SetText(a.sold and UI.C.good .. left .. "|r" or left)
-                if a.auctionID == UI.ownedSelected then
+                if a == asked then
                     r.selected:Show()
                     selected = a
                 else

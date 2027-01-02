@@ -806,6 +806,12 @@ function R.refresh()
         R.told = kind
         return
     end
+    if set().farmCombat == true and (R.fighting or F.Compat.combatLockdown()) then
+        if card then
+            card:Hide()
+        end
+        return
+    end
     if not card then
         card = build()
         card:SetScript("OnUpdate", onUpdate)
@@ -947,5 +953,10 @@ function R.start()
     for _, event in ipairs({ "farmRun", "farmStop", "farmLoot", "farmTick", "farmOthers", "farmWay" }) do
         F.Engine.listen(event, R.refresh)
     end
+    -- The fight is told a moment before the client counts it as one.
+    F.Engine.listen("combat", function(on)
+        R.fighting = on
+        R.refresh()
+    end)
     R.refresh()
 end

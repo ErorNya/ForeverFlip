@@ -23,16 +23,37 @@ function F.historyClick(row, mouse)
     return true
 end
 
-function F.moveHistory(w, bookWidth)
-    w:EnableMouse(true)
+-- `part` (its header, or the window itself) drags the window, unless the player locked the windows. `moved` runs
+-- once it was put down, `started` as it is picked up.
+function UI.dragBy(w, part, moved, started)
     w:SetMovable(true)
-    w:RegisterForDrag("LeftButton")
-    w:SetScript("OnDragStart", function(self)
-        self:StartMoving()
+    part:EnableMouse(true)
+    part:RegisterForDrag("LeftButton")
+    local held = false
+    part:SetScript("OnDragStart", function()
+        if F.db.settings.windowLock == true then
+            return
+        end
+        held = true
+        if started then
+            started()
+        end
+        w:StartMoving()
     end)
-    w:SetScript("OnDragStop", function(self)
-        self:StopMovingOrSizing()
+    part:SetScript("OnDragStop", function()
+        if not held then
+            return
+        end
+        held = false
+        w:StopMovingOrSizing()
+        if moved then
+            moved()
+        end
     end)
+end
+
+function F.moveHistory(w, bookWidth)
+    UI.dragBy(w, w)
     -- Classic docks the order book outside the frame.
     if bookWidth then
         w:SetClampRectInsets(0, bookWidth + 2, 0, 0)

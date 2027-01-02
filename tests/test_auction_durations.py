@@ -1,4 +1,4 @@
-"""Use the client labels once, separately from the player's preferred duration."""
+"""Use the client labels once a game build, separately from the player's preferred duration."""
 import unittest
 
 from test_startup_steps import client
@@ -67,11 +67,38 @@ class AuctionDurations(unittest.TestCase):
         client().execute(START + """
         interface=120107
         set('2 h','8 h','24 h')
-        local s=login({forever={2,8,24},retail={6,18,36}})
+        local s=login({forever={2,8,24},retail={6,18,36,build='1.60.1.71542'}})
         check(6,18,36)
         fire('PLAYER_ENTERING_WORLD',true)
         fire('AUCTION_HOUSE_SHOW')
         assert(reads==0 and s.auctionDurations.retail[3]==36)
+        """)
+
+    def test_a_new_game_build_reads_the_labels_again(self):
+        # Saved by an earlier build, or by a version that did not write the build down.
+        for saved in ("{2,8,24,build='1.60.1.71000'}", '{2,8,24}'):
+            with self.subTest(saved=saved):
+                client().execute(START + """
+                set('12 h','24 h','48 h')
+                local s=login({forever=""" + saved + """,retail={12,24,48}})
+                check(12,24,48)
+                assert(reads==3 and s.auctionDurations.forever.build=='1.60.1.71542')
+                assert(s.auctionDurations.retail[3]==48 and not s.auctionDurations.retail.build)
+                fire('PLAYER_ENTERING_WORLD',true)
+                fire('AUCTION_HOUSE_SHOW')
+                assert(reads==3,'once a build')
+                """)
+
+    def test_labels_a_new_build_cannot_be_read_from_leave_the_saved_hours(self):
+        client().execute(START + """
+        set('Short','Medium','Long')
+        local s=login({forever={6,18,36,build='1.60.1.71000'}})
+        check(6,18,36)
+        assert(s.auctionDurations.forever[3]==36 and s.auctionDurations.forever.build=='1.60.1.71000')
+        set('2 h','8 h','24 h')
+        fire('AUCTION_HOUSE_SHOW')
+        check(2,8,24)
+        assert(s.auctionDurations.forever.build=='1.60.1.71542')
         """)
 
     def test_late_labels_retry_on_the_next_event(self):

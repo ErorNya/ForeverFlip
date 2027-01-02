@@ -1168,7 +1168,7 @@ function A.rivals()
         if a.cheapest ~= b.cheapest then
             return a.cheapest > b.cheapest
         end
-        return a.name < b.name
+        return U.nameBefore(a.name, b.name)
     end)
     return out
 end
@@ -1414,7 +1414,7 @@ function A.mailbox()
     cache.warehouse = nil
 end
 
--- Every item held by any character of the realm: { id, name, owners = { name = units }, total, value }.
+-- Every item the player's characters of this auction house hold: { id, name, owners = { name = units }, total, value }.
 function A.warehouse()
     return cached("warehouse", A.countWarehouse)
 end
@@ -1425,12 +1425,12 @@ end
 
 local PLACES = { "bags", "bank", "mail" }
 
--- What the player's other characters of this realm hold of an item, as last seen: { name, units }
--- each, the largest first.
+-- What the player's other characters hold of an item, as last seen: { name, units } each, the largest first. Only
+-- those whose goods can be sold here (Engine.sharesGoods).
 function A.others(id)
-    local mine, realm, out = F.Engine.owner(), F.Engine.realmName(), {}
+    local mine, out = F.Engine.owner(), {}
     for owner, c in pairs(F.db.chars or {}) do
-        if type(owner) == "string" and owner ~= mine and owner:sub(1, #realm + 1) == realm .. "-" then
+        if owner ~= mine and F.Engine.sharesGoods(owner, c) then
             local units = 0
             local stock = type(c.stock) == "table" and c.stock or nil
             for _, place in ipairs(PLACES) do
@@ -1451,12 +1451,11 @@ function A.others(id)
 end
 
 function A.countWarehouse()
-    local realm = F.Engine.realmName() -- owners carry no " (HC)", unlike auction houses
     local history = historyOf()
     local items = {}
     for owner, c in pairs(F.db.chars or {}) do
-        if type(owner) == "string" and owner:sub(1, #realm + 1) == realm .. "-" and type(c.stock) == "table" then
-            local who = owner:sub(#realm + 2)
+        if type(c.stock) == "table" and F.Engine.sharesGoods(owner, c) then
+            local who = F.Engine.characterName(owner)
             for _, place in ipairs(PLACES) do
                 for id, n in pairs(c.stock[place] or {}) do
                     n = math.max(0, tonumber(n) or 0)

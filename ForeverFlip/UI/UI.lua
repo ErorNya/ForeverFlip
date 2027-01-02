@@ -2232,7 +2232,7 @@ function UI.common.tableScroll(t, parent, header, rows, height)
             if type(v) == "string" then
                 -- An item link sorts by the name it shows, not by its "|Hitem:<id>:..." text.
                 v = U.linkTitle(v) or v
-                v = string.lower(v:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+                v = U.fold((v:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")))
             end
             keys[i] = v
         end

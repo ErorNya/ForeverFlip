@@ -75,8 +75,12 @@ local UNCOMMON = {
 
 local WEAPON_SHARD = { from = 51, to = 60, share = 0.03 }
 
--- Rare items: one shard by item level band.
+-- Rare items: one shard by item level band. The client (build 1.60.1.71619) keeps those up to item level 15 and from
+-- 16 to 20 in groups of their own, and the shard Classic gives for them is not confirmed on WoW Forever. So they have
+-- no table: a value too high makes the player overpay. Your own disenchants count from DE.LEARN on.
 local RARE = {
+    { 15 },
+    { 20 },
     { 25, SMALL_GLIMMERING },
     { 30, LARGE_GLIMMERING },
     { 35, SMALL_GLOWING },
@@ -200,7 +204,8 @@ function DE.refuses(id)
         or (not DE.retail() and DE.never(id))
 end
 
--- What the Classic table says one disenchant can give: { { itemID, chance, { fewest, most units } } }.
+-- What the Classic table says one disenchant can give: { { itemID, chance, { fewest, most units } } }; nil for
+-- a band it has nothing certain about.
 local function tableRolls(quality, level, classID, row)
     if quality == 2 then
         local shard = row[7]
@@ -221,6 +226,8 @@ local function tableRolls(quality, level, classID, row)
             out[#out + 1] = { row[6], shard, ONE }
         end
         return out
+    elseif not row[2] then
+        return nil
     elseif quality == 3 then
         if row[2] == LARGE_BRILLIANT then
             return { { LARGE_BRILLIANT, 0.995, ONE }, { NEXUS, 0.005, ONE } }
@@ -230,13 +237,17 @@ local function tableRolls(quality, level, classID, row)
     return { { row[2], 1, row[3] } }
 end
 
--- The same as { { itemID, expected units } }; nil for older gear on Retail.
+-- The same as { { itemID, expected units } }; nil without a table, as for older gear on Retail.
 local function tableOutcomes(quality, level, classID, expansion, row)
     if DE.retail() then
         return expansion == DE.MIDNIGHT_EXPANSION and DE.MIDNIGHT[quality] or nil
     end
+    local rolls = tableRolls(quality, level, classID, row)
+    if not rolls then
+        return nil
+    end
     local out = {}
-    for i, roll in ipairs(tableRolls(quality, level, classID, row)) do
+    for i, roll in ipairs(rolls) do
         out[i] = { roll[1], roll[2] * (roll[3][1] + roll[3][2]) / 2 }
     end
     return out
@@ -254,7 +265,11 @@ local function tableResults(quality, level, classID, expansion, row)
         out[one[1] .. ":1"], out[two[1] .. ":1"] = one[2] / (one[2] + two[2]), two[2] / (one[2] + two[2])
         return out
     end
-    for _, roll in ipairs(tableRolls(quality, level, classID, row)) do
+    local rolls = tableRolls(quality, level, classID, row)
+    if not rolls then
+        return nil
+    end
+    for _, roll in ipairs(rolls) do
         local least, most = roll[3][1], roll[3][2]
         for units = least, most do
             out[roll[1] .. ":" .. units] = roll[2] / (most - least + 1)
@@ -968,7 +983,7 @@ end
 -- The materials of a loot that its item is not known to give, or nil. An Arcane Salvager nearby adds
 -- one, and nothing in the loot tells which piece is the bonus. Retail has no full table to compare.
 local function unexpected(got, outcomes)
-    if DE.retail() then
+    if DE.retail() or not outcomes then
         return nil
     end
     local odd = {}
@@ -1035,7 +1050,7 @@ function DE.onLoot()
         parts[i] = id .. ":" .. got[id]
     end
     local result = table.concat(parts, "+")
-    local odd = unexpected(got, tableOutcomes(quality, level, classID, expansion, row) or {})
+    local odd = unexpected(got, tableOutcomes(quality, level, classID, expansion, row))
     if odd then
         seen.odd = seen.odd or {}
         seen.odd[result] = (seen.odd[result] or 0) + 1

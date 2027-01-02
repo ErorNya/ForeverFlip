@@ -307,6 +307,15 @@ function U.fold(text)
     return (text:gsub("[\195\208\210][\128-\175]", SMALL))
 end
 
+-- The order of two names in a list: "bolt" stands between "Axe" and "Club".
+function U.nameBefore(a, b)
+    local x, y = U.fold(a), U.fold(b)
+    if x == y then
+        return a < b
+    end
+    return x < y
+end
+
 -- Lua 5.1's string.upper uses the host locale on each byte, including UTF-8 continuation bytes.
 -- The capitals of the languages the addon speaks: the ASCII letters and the Cyrillic ones.
 local capitals = {}

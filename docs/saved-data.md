@@ -112,7 +112,7 @@ spend nothing.
 |---|---|---|
 | `language` | `nil` | `"en"`, `"uk"` or `nil` (follow the game client). |
 | `settingsUnits` | every field in its fallback unit | The unit of each number of Settings: `{ minProfit = "exact", spendShare = "percent", ... }`. |
-| `auctionDurations` | `nil` | Confirmed listing hours per client family, normally `{forever = {2, 8, 24}, retail = {12, 24, 48}}`. Each family is added when all three labels can be read in order. Reset settings keeps this table. Defaults used while waiting for the labels stay in memory. |
+| `auctionDurations` | `nil` | Confirmed listing hours per client family, normally `{forever = {2, 8, 24}, retail = {12, 24, 48}}`. Each family is added when all three labels can be read in order. `build` is the client build they were read in, and another build reads them again. Reset settings keeps this table. Defaults used while waiting for the labels stay in memory. |
 | `vendorMinProfit` | `10` | Minimum profit of a vendor deal, per unit. |
 | `minProfit` | `100` | Minimum profit of a resale. |
 | `minROI` | `0.2` | Minimum resale return (profit / cost). |
@@ -235,6 +235,7 @@ spend nothing.
 | `safeColors` | `false` | Paint good in blue and bad in orange instead of green and red. |
 | `winterLook` | `true` | From 25 December to 4 January, the coin wears snow, the Modern header has snowflakes, and the minimap button, the first sale of 25 December and the first login of January have a greeting. The switch shows in Settings only then. |
 | `windowEdgeDock` | `true` | Allow the main window to extend beyond the screen edge. Right-click its header to restore it. |
+| `windowLock` | `false` | A drag moves no Forever Flip window. The Farm run card has `farmLock`. |
 | `classicUI` | `false` | Keeps the old Classic window for a player who had it. Choosing Modern or Warcraft clears it; nothing in the addon sets it any more. |
 | `look` | `nil` | `"warcraft"`: the Modern window in the game's stone, bronze and gold with its fonts, after the next UI reload. Kept by a settings reset. |
 | `materialPricePad` | `0` | Buy materials price allowance as a fraction of the plan price. Choices are `0`, `0.1` and `0.25`. |
@@ -269,6 +270,7 @@ Farm, set on its pages and on Settings → Farm:
 | `farmSmall` | `false` | Its form of one line. |
 | `farmPlace` | `false` | `{ x, y }` from the middle of the screen, once the card was moved. `false` = the lower right corner. |
 | `farmLock` | `false` | The card cannot be dragged. |
+| `farmCombat` | `false` | The card hides in a fight and comes back after it. |
 | `farmWorld` | `"both"` | What the game's world map shows: `"both"` (ore, herbs, merchants and the run), `"ore"`, `"herb"`, `"shop"` (merchants), `"run"` or `"off"`. The run shows with every choice but `"off"`. |
 | `farmDots` | `"run"` | What the minimap shows: `"run"`, `"ore"`, `"herb"`, `"both"` or `"off"`. |
 | `farmCan` | `true` | Only what the character's skill can gather, on the Map page and on the game's maps. |

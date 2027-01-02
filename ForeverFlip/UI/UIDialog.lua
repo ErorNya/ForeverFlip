@@ -23,7 +23,6 @@ function UI.dialog(name, width, height, title, plain, tall)
     if w.SetToplevel then
         w:SetToplevel(true)
     end
-    w:SetMovable(true)
     w:SetClampedToScreen(true)
     w:EnableMouse(true)
     w.ffBg = T.box(w, "BACKGROUND", -8, "window").m
@@ -31,13 +30,7 @@ function UI.dialog(name, width, height, title, plain, tall)
     head:SetPoint("TOPLEFT")
     head:SetPoint("TOPRIGHT")
     head:SetHeight(w.headHeight)
-    head:EnableMouse(true)
-    head:RegisterForDrag("LeftButton")
-    head:SetScript("OnDragStart", function()
-        w:StartMoving()
-    end)
-    head:SetScript("OnDragStop", function()
-        w:StopMovingOrSizing()
+    UI.dragBy(w, head, function()
         if w.onMoved then
             w.onMoved()
         end

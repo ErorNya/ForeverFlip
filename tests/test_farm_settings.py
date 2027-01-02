@@ -26,7 +26,7 @@ class FarmSettingsTests(unittest.TestCase):
         self.both('''
         UI.show('settings:farm')
         for _,key in ipairs({'farmPanel','farmSkip','farmCrowded','farmTip','farmCan'}) do assert(box(key):GetChecked(),key) end
-        for _,key in ipairs({'farmSmall','farmLock','farmShare'}) do assert(not box(key):GetChecked(),key) end
+        for _,key in ipairs({'farmSmall','farmLock','farmCombat','farmShare'}) do assert(not box(key):GetChecked(),key) end
         press('farmLock') assert(F.db.settings.farmLock==true)
         F.db.settings.farmPlace={900,900}
         UI.common.farmRun.home() assert(F.db.settings.farmPlace==false)

@@ -296,6 +296,41 @@ function E.sameHouseRealm(realm)
     return F.Compat.connectedRealms()[F.Compat.realmKey(name)] == true
 end
 
+-- The realm in a character's key, "<realm>-<name>": a realm's name may hold "-", a character's does not. A second
+-- character of one name has a GUID after "~", with dashes of its own.
+function E.ownerRealm(owner)
+    return type(owner) == "string" and owner:gsub("~.*$", ""):match("^(.*)%-[^%-]+$") or nil
+end
+
+-- Whether a character of the player lives on the realm of the one playing or, on Retail, on one connected to it.
+-- Keys carry no " (HC)", unlike auction houses.
+function E.isNeighbour(owner)
+    local realm = E.ownerRealm(owner)
+    if not realm then
+        return false
+    end
+    if realm == E.realmName() then
+        return true
+    end
+    return not F.Compat.caps.factionHouses and F.Compat.connectedRealms()[F.Compat.realmKey(realm)] == true
+end
+
+-- Whether the goods of that character `c` can be sold by the one playing. On WoW Forever each faction has its own
+-- auction house and gets no mail from the other, so the same realm is not enough. A character counts until its
+-- faction is known: it is saved at its next login.
+function E.sharesGoods(owner, c)
+    if not E.isNeighbour(owner) then
+        return false
+    end
+    local mine = E.homeSide()
+    if not F.Compat.caps.factionHouses or mine == "?" or type(c) ~= "table" then
+        return true
+    end
+    local theirs = type(c.profile) == "table" and c.profile.faction
+        or type(c.homeScope) == "string" and c.homeScope:match("%-([^%-]+)$")
+    return not theirs or theirs == mine
+end
+
 function E.siteScope(scope)
     if type(scope) == "string" then
         local region, side = scope:match("^(%u%u) Hardcore%-(%a+)$")
@@ -585,8 +620,9 @@ function E.owner()
     return owner
 end
 
--- A character's name as the lists show it, with its surname. The owner key may hold the first name
--- only (saved before 3.5) or end in a GUID (two characters of one name).
+-- A character's name as the lists show it, with its surname, and its realm when that is another one: two can have
+-- one name. The owner key may hold the first name only (saved before 3.5) or end in a GUID (two characters of one
+-- name).
 function E.characterName(owner)
     owner = owner or E.owner()
     if owner == E.owner() then
@@ -596,7 +632,11 @@ function E.characterName(owner)
         end
     end
     local known = F.db and type(F.db.characterIdentity) == "table" and F.db.characterIdentity[owner]
-    return type(known) == "table" and safeIdentityPart(known.name) or owner:gsub("~.*$", ""):match("[^%-]+$") or owner
+    local name = type(known) == "table" and safeIdentityPart(known.name)
+        or owner:gsub("~.*$", ""):match("[^%-]+$")
+        or owner
+    local realm = E.ownerRealm(owner)
+    return realm and realm ~= "" and realm ~= E.realmName() and name .. "-" .. realm or name
 end
 
 -- The records of the character playing.
@@ -1034,6 +1074,7 @@ local events = {
     "PLAYER_MONEY",
     "CHAT_MSG_ADDON",
     "PLAYER_ENTERING_WORLD",
+    "PLAYER_REGEN_DISABLED",
     "PLAYER_REGEN_ENABLED",
     "BANKFRAME_OPENED", -- the Advisor keeps the bank's stock of each character
     "BANKFRAME_CLOSED",
@@ -2136,7 +2177,11 @@ function E.handle(event, ...)
         F.Disenchant.onError(select(2, ...))
         F.Mail.onError(select(2, ...))
         return -- every "not enough energy" arrives here: nothing to redraw
+    elseif event == "PLAYER_REGEN_DISABLED" then
+        E.emit("combat", true)
+        return
     elseif event == "PLAYER_REGEN_ENABLED" then
+        E.emit("combat", false)
         if F.Log.awaitingTab then
             F.Log.makeTab(false)
         end

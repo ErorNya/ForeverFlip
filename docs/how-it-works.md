@@ -598,7 +598,8 @@ the latest available lots for that piece while the scan is fresh.
      include essence or a shard. Weapons give essence more often. Green weapons
      of item level 21–30 give Greater Magic Essence when they yield essence. Those of
      item level 51–60 give a shard 3% of the time, armor 5%.
-   - Blue items give one shard, with a 0.5% chance of a Nexus Crystal instead from level 56.
+   - Blue items up to item level 20 have no table: the client keeps them in groups of their own, and what they give is not confirmed. Your own results count after 15.
+   - Other blue items give one shard, with a 0.5% chance of a Nexus Crystal instead from level 56.
    - Epic items from level 40 yield shards or Nexus Crystals. Above level 60 they count as one crystal: the client's data allows two, but
      the disenchants other players logged gave one, and a value too high makes you overpay.
 2. **Your own disenchants.** When a Disenchant cast starts, the addon records the target item

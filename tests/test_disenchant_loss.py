@@ -66,9 +66,23 @@ class ChanceTests(unittest.TestCase):
         near(DE.lossChance(41, 1, 20000), 1 / 3, 'two shards of two, three or four')''')
 
     def test_a_blue_gives_one_shard(self):
-        run(LOSS + '''gear[41] = { 3, 20, 2 }; price(10978, 10000)
+        run(LOSS + '''gear[41] = { 3, 21, 2 }; price(10978, 10000)
         near(DE.lossChance(41, 1, 9400), 0)
         near(DE.lossChance(41, 1, 9600), 1)''')
+
+    def test_a_low_blue_is_worth_nothing_until_you_have_seen_what_it_gives(self):
+        # The game keeps blue items up to level 15 and from 16 to 20 in groups of their own, and the
+        # shard of Classic is not confirmed for them on WoW Forever: valued at it, a player overpays.
+        for level, kind in ((8, 4), (15, 2), (16, 4), (20, 2)):
+            with self.subTest(level=level, kind=kind):
+                run(LOSS + LEARN + f'''gear[40] = {{ 3, {level}, {kind} }}; price(10978, 90000)
+                assert(DE.value(40) == nil and DE.lossChance(40, 1, 5000) == nil, 'not known')
+                for i = 1, DE.LEARN - 1 do disenchant({{ 10940, 2 }}) end
+                assert(DE.value(40) == nil, 'too few to go by')
+                disenchant({{ 10940, 2 }})
+                near(DE.value(40), 19000, 'two Strange Dust each time, after the cut')
+                near(DE.lossChance(40, 1, 19100), 1)
+                assert(DE.value(41) == nil)''')
 
     def test_a_rare_shard_without_a_price_counts_as_nothing_like_in_the_value(self):
         run(LOSS + '''gear[41] = { 2, 20, 4 }; price(10939, 40000)

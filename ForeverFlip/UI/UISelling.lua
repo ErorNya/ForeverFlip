@@ -2213,12 +2213,9 @@ end
 -- The plan of the selected auction when it can go back on sale cheaper: undercut, and the lower
 -- price keeps to the player's floor and gain.
 local function relistPlan()
-    for _, a in ipairs(F.Trade.owned or {}) do
-        if a.auctionID == UI.ownedSelected then
-            local plan = F.Trade.canCancel(a) and F.Trade.fightPlan(a)
-            return plan and plan.undercut and not plan.undercut.blocked and plan or nil
-        end
-    end
+    local a = F.Trade.ownedAuction(UI.ownedSelected)
+    local plan = a and F.Trade.canCancel(a) and F.Trade.fightPlan(a)
+    return plan and plan.undercut and not plan.undercut.blocked and plan or nil
 end
 
 local AUCTION_FOOT = 49.6
@@ -2255,16 +2252,14 @@ function UI.createAuctions(p)
     bar:SetHeight(AUCTION_FOOT)
     bar.space, bar.inset, bar.insetRight = 6.1, 12.3, 9.6
     UI.cancelAuction = button(bar, "Cancel auction", 112, function()
-        for _, a in ipairs(F.Trade.owned) do
-            if a.auctionID == UI.ownedSelected then
-                -- A busy way was refused without a word; the button stays on (T.wayShown).
-                local _, why = F.Trade.cancelClick(a)
-                if why then
-                    F.Engine.notify(why)
-                end
-                UI.refreshAuctions()
-                break
+        local a = F.Trade.ownedAuction(UI.ownedSelected)
+        if a then
+            -- A busy way was refused without a word; the button stays on (T.wayShown).
+            local _, why = F.Trade.cancelClick(a)
+            if why then
+                F.Engine.notify(why)
             end
+            UI.refreshAuctions()
         end
     end)
     -- Offered for an undercut auction only: the same answer Undercuts offers for it.
@@ -3155,19 +3150,18 @@ end
 
 -- The hover of Cancel auction: what the click gives up, before it is made.
 function UI.common.cancelTip()
-    for _, a in ipairs(F.Trade.owned or {}) do
-        if a.auctionID == UI.ownedSelected and a.key and not a.sold then
-            local deposit, estimated, fee = F.Trade.cancelLoss(a)
-            local lost = (estimated and "~" or "") .. U.money(deposit)
-            if (fee or 0) > 0 then
-                return string.format(
-                    L("Gives up the deposit of %s and costs a fee of %s. The item comes back by mail."),
-                    lost,
-                    U.money(fee)
-                )
-            end
-            return string.format(L("Gives up the deposit of %s. The item comes back by mail."), lost)
+    local a = F.Trade.ownedAuction(UI.ownedSelected)
+    if a and a.key and not a.sold then
+        local deposit, estimated, fee = F.Trade.cancelLoss(a)
+        local lost = (estimated and "~" or "") .. U.money(deposit)
+        if (fee or 0) > 0 then
+            return string.format(
+                L("Gives up the deposit of %s and costs a fee of %s. The item comes back by mail."),
+                lost,
+                U.money(fee)
+            )
         end
+        return string.format(L("Gives up the deposit of %s. The item comes back by mail."), lost)
     end
     return "Select an auction that has not sold. Cancelling it gives up its deposit."
 end
@@ -3241,6 +3235,7 @@ local function refreshAuctions()
         return ({ nameOf(a.key or "", a.link), a.qty, a.price, cheapest, rank, a.timeLeft })[column]
     end)
     local selected, undercut = nil, 0
+    local asked = F.Trade.ownedAuction(UI.ownedSelected)
     for i, r in ipairs(UI.auctionTable.rows) do
         local a = owned[i]
         if a and a.away then
@@ -3286,7 +3281,7 @@ local function refreshAuctions()
             -- Of a sold auction: until the mail with its gold.
             local left = (not a.sold or a.timeLeft) and UI.leftText(a.timeLeft) or ""
             r.cols[5]:SetText(a.sold and UI.C.good .. left .. "|r" or left)
-            if a.auctionID == UI.ownedSelected then
+            if a == asked then
                 r.selected:Show()
                 selected = a
             else
@@ -3349,12 +3344,7 @@ end
 function UI.refreshAuctions()
     saleChips()
     refreshAuctions()
-    local selected
-    for _, a in ipairs(F.Trade.owned or {}) do
-        if a.auctionID == UI.ownedSelected then
-            selected = a
-        end
-    end
+    local selected = F.Trade.ownedAuction(UI.ownedSelected)
     local shown = selected or UI.auctionTable.sorted and UI.auctionTable.sorted[1]
     if shown and shown.key then
         local source = string.format(

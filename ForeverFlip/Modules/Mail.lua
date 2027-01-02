@@ -377,7 +377,7 @@ book = function(snap)
         name, count = inv.item, inv.count
     end
     if name then
-        F.Trade.onFailedPost(name, count)
+        F.Trade.onFailedPost(name, count, snap.link)
         snap.recorded = true
         return
     end

@@ -63,14 +63,14 @@ function T.onInvoice(inv)
     bookInvoice(c, inv.item, inv.count, net, clock(), inv.bid / math.max(1, inv.count))
 end
 
--- The listings an invoice can be of. The mail names no item level, so of a Retail piece posted at several the one
--- with the price paid (`unit`, before the cut) comes first.
+-- The listings an invoice can be of. The mail gives a name alone, and on Retail the item levels of one piece and the
+-- quality ranks of one reagent share theirs: the one with the price paid (`unit`, before the cut) comes first.
 local function listingsOf(c, name, unit)
     local out, key, several = {}, nil, false
     for _, l in ipairs(c.listings) do
         if string.lower(l.name or "") == name then
             out[#out + 1] = l
-            several = several or U.levelOf(l.key) ~= nil and key ~= nil and key ~= l.key
+            several = several or key ~= nil and key ~= l.key
             key = key or l.key
         end
     end
@@ -459,8 +459,14 @@ end
 -- "Auction expired" / "Auction cancelled": the post did not sell, and the item comes back. Its
 -- listing no longer counts the units as on sale (else Post next bought would skip them until the
 -- listing is forgotten); a cancel Forever Flip made already took them off, and is only matched.
-function T.onFailedPost(name, count)
+-- `link`: the item in the letter. Retail's quality ranks share a name, and only the item tells them apart.
+function T.onFailedPost(name, count, link)
     count = count or 1
+    local sent = type(link) == "string" and tonumber(link:match("item:(%d+)")) or nil
+    local function returned(key)
+        local item = sent and U.parseKey(key)
+        return not item or item.id == sent
+    end
     local r = rateOf(name)
     r.failed = r.failed + count
     local c = char()
@@ -470,7 +476,7 @@ function T.onFailedPost(name, count)
     -- that a cancel not seen done yet went through.
     local mine = {}
     for id, rec in pairs(type(c.cancels) == "table" and c.cancels or {}) do
-        if string.lower(rec.name or "") == lower then
+        if string.lower(rec.name or "") == lower and returned(rec.key) then
             mine[#mine + 1] = id
         end
     end
@@ -502,7 +508,7 @@ function T.onFailedPost(name, count)
     end
     -- Cancels marked on a listing only (sent before the cancels were kept).
     for _, l in ipairs(c.listings) do
-        if left > 0 and string.lower(l.name or "") == lower and (l.cancelled or 0) > 0 then
+        if left > 0 and string.lower(l.name or "") == lower and returned(l.key) and (l.cancelled or 0) > 0 then
             local n = math.min(left, l.cancelled)
             l.cancelled, left = l.cancelled - n, left - n
         end
@@ -512,7 +518,7 @@ function T.onFailedPost(name, count)
     -- cancel). A post not made by Forever Flip: its deposit estimated for a 24-hour post.
     local lost, key, estimated = 0, nil, false
     for _, l in ipairs(c.listings) do
-        if left > 0 and string.lower(l.name or "") == lower and (l.open or 0) > 0 then
+        if left > 0 and string.lower(l.name or "") == lower and returned(l.key) and (l.open or 0) > 0 then
             local n = math.min(left, l.open)
             l.open, left = l.open - n, left - n
             key = l.key
@@ -526,7 +532,7 @@ function T.onFailedPost(name, count)
     end
     if left > 0 then
         for k, p in pairs(c.positions) do
-            if not key and mailName(k, p.name) == lower then
+            if not key and returned(k) and mailName(k, p.name) == lower then
                 key = k
             end
         end

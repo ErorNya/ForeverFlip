@@ -65,6 +65,9 @@ class CooldownTests(unittest.TestCase):
         assert(a.items[2].name == 'Mooncloth, Crafter' and a.items[2].left == 7200, a.items[2].left)
         alt.cooldowns[18560] = F.Engine.clock() - 5
         assert(line().count == 2, 'his is ready too')
+        alt.profile = { faction = 'Horde' }
+        assert(line().count == 1, 'his craft sells at the other auction house')
+        alt.profile = nil
         C.buyCost = function() return 90000, 'auction' end
         assert(line() == nil, 'nothing to earn')''')
 

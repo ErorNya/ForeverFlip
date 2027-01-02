@@ -338,6 +338,8 @@ leaves a separate shopping order for the same item open.
 the expected materials. That is an average, so the deal also names its **chance of a loss**: how often the
 materials are worth less than you pay at today's prices, for all the items of the deal and for a single one.
 **Disenchant risk** in **Settings → Profile → Resale limits** sets the highest chance you accept.
+Blue items up to item level 20 have no value at first, because nobody has confirmed what they give on WoW Forever. Once you have
+disenchanted 15 alike, your own results count.
 [Between houses](#between-houses) has its own planning page.
 
 **Show leads for review** in **Settings → Buying** adds rows below the qualifying
@@ -1063,8 +1065,8 @@ cancels nothing: it shows where to do it.
   Hover a seller for all their items. Choose one and press **For sale** or **My auctions** to open the item
   there; **Ignore seller** is behind the **…** button. One who did it 5 times or more is marked
   **Do not fight**, and For sale and Undercuts warn you while that seller is the cheapest.
-- **Warehouse.** What all your characters of the realm hold (bags as they change, the bank when it
-  opens). Bound items are left out. A
+- **Warehouse.** What your characters hold who sell at the same auction house (bags as they change, the bank when it
+  opens). On WoW Forever those are the characters of your faction on the realm, on Retail also those of connected realms. Bound items are left out. A
   deal on an item that has lost you money before says so under the Deals list.
 
 What to gather, and merchants that sell an item a few at a time, are on [Farm](#farm) now.
@@ -1166,6 +1168,7 @@ and points at the next one: after 4 seconds with Find Minerals or Find Herbs on,
 - After three return visits, the map dot can show the median time between your finds. It uses up to seven intervals of one to 60 minutes during this session.
   It includes time you spent elsewhere, so it cannot tell you when the next vein or plant will appear.
 - **Leave empty stops by itself** in **Settings → Farm** turns the countdown off.
+- **Hide the card in combat** in **Settings → Farm** takes the card off the screen during a fight. The run goes on.
 
 **Another layer.** When a whole loop was empty, or far more stops in a row than usual, the card names a better zone if there is one and, on WoW Forever, offers **Other layer**. A busy zone runs in several copies
 side by side, and each has its own veins. The game alone moves you: join the group of someone on another layer, and click the message it shows over the chat. It waits while you fight. **Ask in General** writes
@@ -1336,7 +1339,7 @@ one you meant. The field searches names and explanations, in Classic too.
   uses one screen pixel per design pixel when the window fits. It scales down for a smaller
   display. **Manual** uses the number under it, from 70% to 130%, typed as a percent or as a factor such
   as 1.1. It applies when you press **Save**. If you tuck the window
-  behind a screen edge, right-click its header to bring it back.
+  behind a screen edge, right-click its header to bring it back. **Lock the windows** keeps every Forever Flip window where you put it.
 - **Tooltips** sets the [item lines](#item-tooltips) to **Off**, **Only with Shift** or **Always**, and which
   lines appear. **Professions** there switches the [panel](#profession-window) beside the game's profession window.
 - **Farm** sets the [card of a run](#a-run), what the game's maps show, whether places of [other addons](#other-addons) are used, and whether you share runs and stock.

@@ -16,21 +16,16 @@ local function char()
     return F.Engine.char()
 end
 
--- nil means the player, true every character here, a full owner key one character.
--- Split at the final dash: a different realm may start with this realm's name. A second character of
--- one name has a GUID after "~", with dashes of its own.
-local function onRealm(owner, realm)
-    return type(owner) == "string" and owner:gsub("~.*$", ""):match("^(.*)%-[^%-]+$") == realm
-end
-
+-- nil means the player, true every character of this realm and those connected to it, a full owner key one
+-- character. Both factions of WoW Forever are in: these are results, not goods to sell here.
 function A.characters(scope)
     if not scope then
         local owner = F.Engine.owner()
         return { { owner = owner, name = F.Engine.characterName(owner), data = char() } }
     end
-    local realm, out = F.Engine.realmName(), {}
+    local out = {}
     for owner, c in pairs(F.db.chars or {}) do
-        if (scope == true or scope == owner) and onRealm(owner, realm) and type(c) == "table" then
+        if (scope == true or scope == owner) and F.Engine.isNeighbour(owner) and type(c) == "table" then
             out[#out + 1] = { owner = owner, name = F.Engine.characterName(owner), data = c }
         end
     end
@@ -1125,14 +1120,14 @@ end
 -- known, `stock` while no character's stock was written down.
 function A.goldDays(count, now)
     now = now or F.Engine.clock()
-    local realm, today = F.Engine.realmName(), U.localDay(now)
+    local today = U.localDay(now)
     local out, from, start = {}, math.huge, today - count + 1
     for i = 1, count do
         out[i] = { day = start + i - 1 }
     end
     local owners = {}
     for owner, days in pairs(F.db.gold or {}) do
-        if onRealm(owner, realm) and next(days) then
+        if F.Engine.isNeighbour(owner) and next(days) then
             local first, last = math.huge, 0
             for d in pairs(days) do
                 first, last = math.min(first, d), math.max(last, d)
@@ -1162,11 +1157,10 @@ end
 -- Characters of this realm: gold now and `back` days ago, stock at cost.
 function A.realm(back, now)
     now = now or F.Engine.clock()
-    local realm = F.Engine.realmName()
     local today = U.localDay(now)
     local out = { gold = 0, before = 0, stock = 0, chars = 0 }
     for owner, days in pairs(F.db.gold or {}) do
-        if onRealm(owner, realm) and type(days) == "table" then
+        if F.Engine.isNeighbour(owner) and type(days) == "table" then
             local latest, latestDay, past, pastDay, first, firstDay
             for d, v in pairs(days) do
                 if not firstDay or d < firstDay then
@@ -1186,7 +1180,7 @@ function A.realm(back, now)
         end
     end
     for owner, c in pairs(F.db.chars or {}) do
-        if onRealm(owner, realm) and type(c) == "table" then
+        if F.Engine.isNeighbour(owner) and type(c) == "table" then
             if not (F.db.gold and F.db.gold[owner]) then
                 out.chars = out.chars + 1
             end

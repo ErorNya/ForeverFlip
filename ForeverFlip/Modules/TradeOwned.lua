@@ -157,11 +157,12 @@ function T.ownedEverywhere()
     return out
 end
 
--- Units on sale of every character of the realm in every house, by item, as last seen there.
+-- Units on sale of the characters whose goods can be sold here, in every house, by item, as last seen there.
 function T.listedUnits()
     local now, out = clock(), {}
     for _, who in ipairs(F.Analytics.characters(true)) do
-        for _, snap in pairs(who.data.ownedSnapshots or {}) do
+        local snapshots = F.Engine.sharesGoods(who.owner, who.data) and who.data.ownedSnapshots or {}
+        for _, snap in pairs(snapshots) do
             for _, row in pairs(snap.rows) do
                 local item = row.expires > now and U.parseKey(row.key)
                 if item then
@@ -306,6 +307,21 @@ function T.depositsHeld()
         end
     end
     return sum
+end
+
+-- The player's auction of that number. A stack that sold in part can be in the list twice, the sold part and the
+-- rest: the rest is meant, because it can still be cancelled.
+function T.ownedAuction(id)
+    local sold
+    for _, a in ipairs(id and T.owned or {}) do
+        if a.auctionID == id then
+            if not a.sold then
+                return a
+            end
+            sold = sold or a
+        end
+    end
+    return sold
 end
 
 -- Cancelling loses the deposit (and maybe more: GetCancelCost); the item comes back by mail. The loss
@@ -542,28 +558,36 @@ function T.onOwned()
     -- A post confirmed late, after the next one was sent, gave its auction ID to that post's listing
     -- (T.onAuctionCreated): the list tells each auction's item. An ID of another item leaves the
     -- listing, and a listing of this house short of IDs takes an auction of its item no listing names.
-    local byId, named, sold, scope = {}, {}, {}, F.Engine.scope()
+    -- `byId`: the auctions on sale, or sold when nothing of them is left; `gone`: what sold, a part too.
+    local byId, gone, named, sold, scope = {}, {}, {}, {}, F.Engine.scope()
     local snapshot = listingSnapshot(c, scope, not incomplete)
     if snapshot then
         snapshot.complete = not incomplete
     end
     for _, a in ipairs(owned) do
-        byId[a.auctionID] = a
-        if snapshot then
-            if a.sold and incomplete then
-                closeListing(snapshot, a.auctionID)
-            elseif
-                not a.sold
-                and a.key
-                and a.price
-                and a.price > 0
-                and a.timeLeft
-                and a.timeLeft > 0
-                and a.hasBuyout
-            then
-                local expires = snapshot.at + math.min(172800, math.floor(a.timeLeft))
-                trackListing(snapshot, a.auctionID, a.key, a.price, a.qty, expires)
-            end
+        if a.sold then
+            gone[a.auctionID] = a
+        end
+        if not a.sold or not byId[a.auctionID] then
+            byId[a.auctionID] = a
+        end
+        if
+            snapshot
+            and not a.sold
+            and a.key
+            and a.price
+            and a.price > 0
+            and a.timeLeft
+            and a.timeLeft > 0
+            and a.hasBuyout
+        then
+            local expires = snapshot.at + math.min(172800, math.floor(a.timeLeft))
+            trackListing(snapshot, a.auctionID, a.key, a.price, a.qty, expires)
+        end
+    end
+    for id in pairs(snapshot and incomplete and gone or {}) do
+        if byId[id].sold then
+            closeListing(snapshot, id)
         end
     end
     for id, post in pairs(T.unlisted) do
@@ -592,7 +616,7 @@ function T.onOwned()
                 end
                 -- A duplicate ID can only sell once. Prefer the first open listing
                 -- of this house, even if a stale listing still carries the ID.
-                if a and a.sold and not sold[id] and (l.open or 0) > 0 then
+                if a and gone[id] and not sold[id] and (l.open or 0) > 0 then
                     sold[id] = l
                 end
             end
@@ -633,7 +657,9 @@ function T.onOwned()
     -- before the sales, so a sale the cancel came too late for is booked here.
     for id, rec in pairs(type(c.cancels) == "table" and c.cancels or {}) do
         if not rec.booked and T.ownedAsked and rec.at < T.ownedAsked and rec.scope == scope then
-            if byId[id] then
+            -- A part booked as sold before the cancel says nothing about the rest.
+            local part = byId[id] and byId[id].sold and (c.booked[id] or math.huge) < rec.at
+            if byId[id] and not part then
                 local matches = cancelled[id] or {}
                 T.undoCancel(c, id, matches)
                 -- A late cancel can lose the race with a sale. Its units are

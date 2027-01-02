@@ -156,10 +156,13 @@ local function sortRows(data, column, descending)
     table.sort(data, function(a, b)
         local x, y = a.values[column], b.values[column]
         if x == y then
-            return a.title < b.title
+            return U.nameBefore(a.title, b.title)
         end
         if descending then
-            return y < x
+            x, y = y, x
+        end
+        if type(x) == "string" and type(y) == "string" then
+            return U.nameBefore(x, y)
         end
         return x < y
     end)
