@@ -1,14 +1,14 @@
 # Current development status
 
-Updated 1 January 2027.
+Updated 2 January 2027.
 
 ## Releases
 
 The latest stable release is [Forever Flip 0x39](https://github.com/ErorNya/ForeverFlip/releases/tag/v3.9.0).
 In it the TOC and `Core/Util.lua` both declare `3.9.0`, as does Sync's `VERSION`.
 
-The current beta is **Forever Flip 0x40b + Sync 0xAHb** (`v4.0.0-beta.1`), with an unsigned Sync and the work listed below.
-The [announcement](../.github/announcements/4.0.0-beta.1.md) names what players should try.
+The current beta is **Forever Flip 0x40b2 + Sync 0xAHb2** (`v4.0.0-beta.2`), with an unsigned Sync and the work listed below.
+The [announcement](../.github/announcements/4.0.0-beta.2.md) names what players should try.
 
 **Forever Flip 0x39 + Sync 0xAG** is the stable pair for `v3.9.0` of 29 December 2026. The downloads are `ForeverFlip-3.9.0.zip` and the public Sync,
 `ForeverFlipSync.exe` for Windows and `ForeverFlipSync-linux-x86_64` for Linux. Both Sync files are unsigned. The [changelog](../CHANGELOG.md)
@@ -35,7 +35,7 @@ uses the same names as the welcome page and Sync.
   steps when they are run.
 - The [0x39 record](release-3.9.0.md) says what was checked before and after publication, as the [0x38 record](release-3.8.0.md) does for 0x38.
 
-## Farm, built 31 December, not released
+## Farm, built 31 December, in the 0x40b2 beta
 
 The maintainer gave the word to build the whole plan on 31 December, without GatherMate2_Data. It was built on the branch `ff-farm` of the addon and of Sync and merged into `main` of both on 2 January. The plan is
 `docs/plans/ff-farm-tab-2026-12-28.md` in the workspace. The in-game checks T273 to T358, T360 to T363, T367, T370 to T377 and T386 to T389 are open.
@@ -158,7 +158,7 @@ The maintainer gave the word to build the whole plan on 31 December, without Gat
 - No migration was needed: `F.db.farm` and `F.db.stock` are new tables.
 - The farm assistant on the site comes after the first version, as agreed.
 
-## From TSM's changes since WoW Forever, 2 January, not released
+## From TSM's changes since WoW Forever, 2 January, in the 0x40b2 beta
 
 On 2 January the maintainer asked to compare every change of TradeSkillMaster since 4 November with Forever Flip, and then to fix and add what is worth it. The comparison is
 `docs/research/tsm-changes-2027-01-02.md` in the workspace. TSM is all rights reserved: its changelog was read, nothing of its code or data was taken.
@@ -169,7 +169,7 @@ On 2 January the maintainer asked to compare every change of TradeSkillMaster si
 - Part-sold auctions (T379), quality ranks in letters (T380), the warband bank (T381), durations per client build (T193), the run card in combat (T383), the lock of the windows (T384). None of it is checked in the game.
 - Left out on purpose: cancelling an undercut auction whose repost would fall under the floor. It loses the deposit, and Post does not put the item back below the floor. **Cancel auction** does it by hand.
 
-## After 0x40b, not released
+## After 0x40b, in the 0x40b2 beta
 
 Four reports two players made on Discord on 31 December. The maintainer asked to check and fix all of them. Each was traced in the simulated client first.
 

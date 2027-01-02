@@ -9,6 +9,24 @@ local F = ForeverFlip
 
 F.CHANGES = {
     {
+        version = "4.0.0-beta.2",
+        changed = { 4, 6, 7, 8, 9, 10, 11 },
+        lines = {
+            "Farm is a new tab: which ore, herbs or cloth to gather where, and which merchants sell goods that bring more at the auction house.",
+            "Start run shows the way with an arrow, writes down what you loot and says how much gold an hour it brings.",
+            "Farm has a map of every known place and merchant. Build route lays a route through the whole zone, or click your own.",
+            "Gathering and the list of merchants moved from the Advisor to Farm.",
+            "Buy says whether an open item is worth flipping and the most to pay. Check my list under the star checks all your favorites at once.",
+            "The sniper also finds resale and market reset deals that only a full scan showed before.",
+            "Full scans of Auctionator, TSM and other addons update your prices here too. Settings, Scanning turns that off.",
+            "A full scan slows the game less and takes less memory. Its deals come about half a minute later.",
+            "Forever Flip opens anywhere from the minimap button or /ff show. Buying, posting and scanning wait for the auction house.",
+            "Analytics shows each day by profit or units sold, and a day now ends at your midnight.",
+            "On WoW Forever the other faction’s characters no longer count as your stock. On Retail connected realms now do.",
+            "Buy out on Undercuts shows its price and next step again. It stopped with an error in 0x40b.",
+        },
+    },
+    {
         version = "4.0.0-beta.1",
         changed = { 1, 2, 3, 4, 5 },
         lines = {
