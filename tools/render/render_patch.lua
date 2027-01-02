@@ -154,10 +154,10 @@ function rec.SetShown(self, on)
     self.shown = not not on
 end
 local function region(kind)
-    local make = base(nil, kind == "Texture" and "CreateTexture" or "CreateFontString")
+    local make = base(nil, "Create" .. kind)
     return function(self, name, layer, template, sub)
         local r = make(self)
-        r.layer, r.sub = layer or (kind == "Texture" and "ARTWORK" or "OVERLAY"), sub or 0
+        r.layer, r.sub = layer or (kind == "FontString" and "OVERLAY" or "ARTWORK"), sub or 0
         if kind == "FontString" then
             r.isFontString = true
         end
@@ -183,6 +183,16 @@ end
 rec.GetStringWidth = measured
 rec.GetUnboundedStringWidth = measured
 rec.CreateTexture = region("Texture")
+rec.CreateLine = region("Line")
+function rec.SetStartPoint(self, point, rel, x, y)
+    self.from = { point = point, rel = rel, x = x, y = y }
+end
+function rec.SetEndPoint(self, point, rel, x, y)
+    self.to = { point = point, rel = rel, x = x, y = y }
+end
+function rec.SetThickness(self, n)
+    self.thick = n
+end
 rec.CreateFontString = region("FontString")
 
 meta.__index = function(t, k)

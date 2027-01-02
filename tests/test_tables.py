@@ -345,6 +345,31 @@ class SniperControlTests(unittest.TestCase):
         assert(UI.sniperButton:GetText()=='Снайпер')
         ''')
 
+    def test_the_sniper_button_is_off_while_the_auction_house_is_closed(self):
+        runtime().execute('''
+        local F,UI=ForeverFlip,ForeverFlip.UI
+        C_AuctionHouse.SendBrowseQuery=function() end
+        C_AuctionHouse.GetBrowseResults=function() return {} end
+        C_AuctionHouse.HasFullBrowseResults=function() return true end
+        local line,green=UI.scanCard.sniper,UI.theme.rgb.green
+        local tint
+        UI.sniperDot.SetVertexColor=function(_,r,g,b) tint={r,g,b} end
+        local function isGreen() return tint[1]==green[1] and tint[2]==green[2] and tint[3]==green[3] end
+        F.Scan.last={at=now,total=1,stats={}};F.Scan.hot={1,2}
+        F.Deals.setSniper(true);UI.refresh()
+        assert(UI.sniperButton:IsEnabled() and line:GetText()=='Sniper running' and isGreen())
+        assert(UI.statusNote:find('sniper watches'))
+        AuctionHouseFrame:Hide();UI.refresh()
+        assert(not UI.sniperButton:IsEnabled(),'it searches nothing away from the auctioneer')
+        assert(line:GetText()=='Sniper on' and not isGreen(),line:GetText())
+        assert(not UI.statusNote:find('sniper watches'),UI.statusNote)
+        assert(F.db.settings.sniper,'the switch stays for the next visit')
+        F.Deals.setSniper(false);UI.refresh()
+        assert(not UI.sniperButton:IsEnabled() and line:GetText()=='Sniper off')
+        AuctionHouseFrame:Show();UI.refresh()
+        assert(UI.sniperButton:IsEnabled())
+        ''')
+
     def test_manual_check_can_queue_behind_background_and_rejects_duplicates(self):
         runtime().execute(DEALS + '''
         D.search={key='c:999',source='sniper',at=now}

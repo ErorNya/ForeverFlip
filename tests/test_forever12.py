@@ -412,9 +412,9 @@ class OtherTests(unittest.TestCase):
         a = M.advice(30, 'i:30', h['i:30'])
         assert(a.best == 'auction' and a.auction < 50000)''')
 
-    def test_seven_menu_entries_and_the_open_groups_pages_under_it(self):
+    def test_the_menu_entries_and_the_open_groups_pages_under_it(self):
         run(SETUP + '''local UI = ForeverFlip.UI
-        assert(#UI.categories == 6, #UI.categories) -- the model's six: Deals ... Advisor, Analytics, Settings
+        assert(#UI.categories == 7, #UI.categories) -- Deals, Farm, Shopping list ... Settings
         UI.show('bids')
         local deals = UI.categories[1]
         assert(deals.open and deals.selected:IsShown(), 'bids belong to Deals: the menu marks the group, a chip the page')
@@ -426,8 +426,9 @@ class OtherTests(unittest.TestCase):
         end
         assert(shown == 9 and current.selected:IsShown(), 'the pages open under Deals, the open one marked')
         UI.show('deals:shop')
-        assert(UI.categories[2].group.label == 'Shopping list' and UI.categories[2].open, 'list deals sit with the list')
-        assert(UI.section == 'shop' and #UI.categories[2].subs == 3, 'My list, My bids and Hidden')
+        assert(UI.categories[2].group.label == 'Farm', 'Farm stands under Deals')
+        assert(UI.categories[3].group.label == 'Shopping list' and UI.categories[3].open, 'list deals sit with the list')
+        assert(UI.section == 'shop' and #UI.categories[3].subs == 3, 'My list, My bids and Hidden')
         UI.show('stats'); deals.scripts.OnClick(deals)
         assert(UI.section == 'bids', 'a group opens the page it showed last')
         UI.show('settings')

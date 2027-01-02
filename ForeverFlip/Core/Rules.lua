@@ -1043,6 +1043,18 @@ R.OPTIONS = {
     tooltipStock = BOOLEAN,
     tooltipWarnings = BOOLEAN,
     tooltipLevelling = BOOLEAN,
+    farmTime = { min = 0, max = 999 },
+    farmGold = BOOLEAN,
+    farmPanel = BOOLEAN,
+    farmSmall = BOOLEAN,
+    farmLock = BOOLEAN,
+    farmWorld = { "both", "ore", "herb", "shop", "run", "off" },
+    farmDots = { "run", "ore", "herb", "both", "off" },
+    farmCan = BOOLEAN,
+    farmTip = BOOLEAN,
+    farmSkip = BOOLEAN,
+    farmCrowded = BOOLEAN,
+    farmAddons = BOOLEAN,
 }
 for _, strategy in ipairs(R.STRATEGIES) do
     R.OPTIONS[strategy[1]] = BOOLEAN

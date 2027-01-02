@@ -34,6 +34,7 @@ KINDS = {
     "GameTooltip": FRAME + ["FrameAPITooltip"],
     "FontString": DRAWN + ["SimpleFontString", "SimpleFont"],
     "Texture": DRAWN + ["SimpleTextureBase", "SimpleTexture"],
+    "Line": DRAWN + ["SimpleTextureBase", "SimpleLine"],
     "AnimationGroup": OBJECT + ["SimpleAnimGroup"],
     "Animation": OBJECT + ["SimpleAnim", "SimpleAnimAlpha", "SimpleAnimScale", "SimpleAnimRotation"],
 }

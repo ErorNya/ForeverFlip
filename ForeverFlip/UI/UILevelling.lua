@@ -61,7 +61,7 @@ function UI.planLevelling()
     from = from or math.max(1, math.min(to - 1, F.Levelling.skillOf(state.line) or 1))
     UI.levelFrom:SetText(tostring(from))
     UI.levelTo:SetText(tostring(to))
-    state.plan = F.Levelling.now(state.line, from, to, state.route)
+    state.plan = F.Levelling.want(F.Levelling.now(state.line, from, to, state.route))
     UI.refresh()
 end
 

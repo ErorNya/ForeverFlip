@@ -354,7 +354,9 @@ function A.review(p, key, now, slice)
     local days = U.finite(perDay) and perDay > 0 and qty / perDay or nil
     local age = math.max(0, (now - (p.since or now)) / 86400)
     local verdict
-    if U.finite(vendor) and vendor > 0 and (not net or vendor >= net) then
+    -- The way is Selling's (Trade.sellWay): with a rule of its own this page sent a resale to a merchant while
+    -- Selling waited for buyers.
+    if U.finite(vendor) and vendor > 0 and item and F.Trade.sellWay(key, item.id, qty, slice) == "vendor" then
         verdict = "vendor"
     elseif not net then
         verdict = age >= A.STALE_DAYS and "sell_now" or "wait"
@@ -553,152 +555,6 @@ function A.adaptivePrice(item, price, cheapest, usual)
         return nil
     end
     return up
-end
-
--- What to gather
--- The common materials of each gathering profession. The market takes some in thousands a day and
--- others in a few dozen: in one save iron ore sold 149 a day, the heavy stone of the same veins
--- 3,872. Rows: price, Est./day, the gold a day the market takes, what the bags hold.
-A.GATHER = {
-    mining = {
-        2770,
-        2771,
-        2775,
-        2772,
-        2776,
-        3858,
-        7911,
-        10620,
-        11370,
-        2835,
-        2836,
-        2838,
-        7912,
-        12365,
-        774,
-        818,
-        1210,
-        1705,
-        1206,
-        1529,
-        3864,
-        7909,
-        7910,
-        12361,
-        12799,
-        12800,
-    },
-    herbalism = {
-        2447,
-        765,
-        2449,
-        785,
-        2450,
-        2452,
-        2453,
-        3820,
-        3355,
-        3369,
-        3356,
-        3357,
-        3818,
-        3821,
-        3358,
-        3819,
-        4625,
-        8831,
-        8836,
-        8838,
-        8839,
-        8845,
-        8846,
-        13463,
-        13464,
-        13465,
-        13466,
-        13467,
-        13468,
-    },
-    skinning = { 2934, 2318, 783, 2319, 4232, 4234, 4235, 4304, 8169, 8170, 8171, 15417, 15412, 15414, 15408 },
-    cloth = { 2589, 2592, 4306, 4338, 14047, 14256 },
-}
-A.GATHER_ORDER = { "mining", "herbalism", "skinning", "cloth" }
-
-function A.gathering(group)
-    local history = historyOf()
-    local out = {}
-    for _, id in ipairs(A.GATHER[group] or {}) do
-        local key = F.AH.keyFor(id) or U.key("commodity", id)
-        local usual, perDay, h = A.estimate(key, history)
-        if usual then
-            out[#out + 1] = {
-                key = key,
-                id = id,
-                name = nameOf(key, id),
-                usual = usual,
-                perDay = perDay,
-                market = perDay and usual * perDay or nil,
-                have = F.Compat.itemCount(id, true),
-                long = h and h.lp or nil,
-            }
-        end
-    end
-    table.sort(out, function(a, b)
-        local x, y = a.market or -1, b.market or -1
-        if x ~= y then
-            return x > y
-        end
-        return a.id < b.id
-    end)
-    return out
-end
-
--- Recipes of the character made of the group's materials: the product's value after the cut against
--- the materials at their usual price. Smelting in that save gave -17% to +5% for 13 of 16 recipes:
--- selling the ore was as good or better.
-function A.processing(group)
-    local wanted = {}
-    for _, id in ipairs(A.GATHER[group] or {}) do
-        wanted[id] = true
-    end
-    local history = historyOf()
-    local out, prices = {}, {}
-    local function priceOf(id)
-        if prices[id] == nil then
-            prices[id] = usualOf(F.AH.keyFor(id) or U.key("commodity", id), history) or false
-        end
-        return prices[id]
-    end
-    local function materials(r)
-        local uses, mats = false, 0
-        for _, m in ipairs(r.r) do
-            uses = uses or wanted[m[1]] == true
-        end
-        for _, m in ipairs(uses and r.r or {}) do
-            local usual = priceOf(m[1])
-            if not usual then
-                return 0
-            end
-            mats = mats + usual * (m[2] or 1)
-        end
-        return mats
-    end
-    for _, r in pairs(char().recipes or {}) do
-        if type(r) == "table" and type(r.r) == "table" and r.out then
-            local mats = materials(r)
-            local product = mats > 0 and priceOf(r.out)
-            if product then
-                local outKey = F.AH.keyFor(r.out) or U.key("commodity", r.out)
-                local item = U.parseKey(outKey)
-                local value = F.Market.unitNet(r.out, item.kind, outKey, product) * math.max(1, r.n or 1)
-                out[#out + 1] = { name = r.name, value = value, mats = mats, gain = (value - mats) / mats }
-            end
-        end
-    end
-    table.sort(out, function(a, b)
-        return a.gain > b.gain
-    end)
-    return out
 end
 
 -- Other auction houses
@@ -1632,40 +1488,6 @@ function A.countWarehouse()
     return out
 end
 
--- Merchants with limited stock (Merchant.learnLimited): what a visit brings on the auction house.
-function A.limited()
-    local history = historyOf()
-    local out = {}
-    for id, e in pairs(F.db.limited or {}) do
-        local key = F.AH.keyFor(id) or U.key("commodity", id)
-        local usual, perDay = A.estimate(key, history)
-        local item = U.parseKey(key)
-        local each = usual and F.Market.unitNet(id, item.kind, key, usual) - (e.price or 0) or nil
-        out[#out + 1] = {
-            id = id,
-            key = key,
-            name = U.realName(e.name, key) or nameOf(key, id),
-            npc = e.npc,
-            zone = e.zone,
-            price = e.price,
-            full = e.full,
-            avail = e.avail,
-            at = e.at,
-            each = each,
-            visit = each and each * math.max(1, e.full or 1) or nil,
-            perDay = perDay,
-        }
-    end
-    table.sort(out, function(a, b)
-        local x, y = a.visit or -math.huge, b.visit or -math.huge
-        if x ~= y then
-            return x > y
-        end
-        return a.id < b.id
-    end)
-    return out
-end
-
 A.GOOD_DAY = 1.07 -- as Analytics' "Sell now"
 
 -- The hover shows the first A.PLAN_NAMED items: the ones that bring the most, then by name. Only those are put
@@ -1760,7 +1582,7 @@ function A.plan()
                 local units = F.Trade.postQuantity(b, counts[b.key] - (b.forCraft or 0), counts[b.key])
                 gain = math.max(0, q.net - (U.finite(q.vendor) and q.vendor or 0)) * units
             end
-            local row = { name = nameOf(b.key, b.id), gold = gain }
+            local row = { key = b.key, name = nameOf(b.key, b.id), gold = gain }
             if holiday then
                 winter, goods[#goods + 1] = winter + 1, row
                 winterGold = gain and (winterGold or 0) + gain or winterGold

@@ -16,8 +16,6 @@ ForeverFlip.classicWindow(function()
     local nameOf = S.nameOf
 
     UI.advisorView = "plan"
-    UI.advisorGather = "mining"
-    UI.advisorStock = "chars"
 
     local VIEWS = {
         plan = {
@@ -44,19 +42,6 @@ ForeverFlip.classicWindow(function()
             { "Result", 80, nil, "What all of it brings at that price after the cut, less what it cost." },
             { "Days", 46, nil, "Days the market needs to take all of it (Est./day)." },
             { "Do", 96, "LEFT", "Sell now, wait, hold, or take it to a merchant." },
-        },
-        gather = {
-            { "Name", nil, nil, "Materials of the profession chosen below." },
-            { "Price", 80, nil, "The usual price of one unit." },
-            { "Est./day", 70, nil, "Units the market takes a day." },
-            {
-                "Market a day",
-                100,
-                nil,
-                "Gold a day the market pays for it: more than it is worth to gather is not sold.",
-            },
-            { "You have", 70, nil, "Units in your bags, bank and mail." },
-            { "Long price", 80, nil, "The price over the last weeks (30-day average)." },
         },
         houses = {
             { "Name", nil, nil, "Items cheap in one auction house of the realm that sell in another." },
@@ -100,13 +85,6 @@ ForeverFlip.classicWindow(function()
             { "To learn", 80, nil, "The trainer's price, or the cheapest recipe on sale." },
             { "From", 150, "LEFT", "Who teaches it, or the recipe to buy." },
             { "Pays back", 76, nil, "Crafts until the profit has paid for learning it." },
-        },
-        merchants = {
-            { "Name", nil, nil, "Items merchants sell only a few of at a time." },
-            { "Merchant", 120, "LEFT", "Who sells it." },
-            { "Zone", 110, "LEFT", "Where." },
-            { "Price", 70, nil, "The merchant's price of one." },
-            { "A visit", 80, nil, "What the most seen at once brings on the auction house after the cut." },
         },
     }
 
@@ -161,8 +139,6 @@ ForeverFlip.classicWindow(function()
         restock = "Interface\\Icons\\INV_Crate_01",
         essences = "Interface\\Icons\\INV_Enchant_EssenceAstralLarge",
     }
-
-    local GROUP = { mining = "Mining", herbalism = "Herbalism", skinning = "Skinning", cloth = "Cloth" }
 
     local function money(c)
         return U.finite(c) and U.money(math.floor(c + 0.5)) or "-"
@@ -338,22 +314,6 @@ ForeverFlip.classicWindow(function()
         add("hardcore", "Capital guard", 110, function()
             UI.applyPreset("hardcore")
             F.Engine.notify("saved")
-            UI.refresh()
-        end)
-        -- Gathering
-        for _, g in ipairs(F.Advisor.GATHER_ORDER) do
-            add("gather_" .. g, GROUP[g], 90, function()
-                UI.advisorGather = g
-                UI.refresh()
-            end)
-        end
-        -- Warehouse
-        add("stock_chars", "Characters", 100, function()
-            UI.advisorStock = "chars"
-            UI.refresh()
-        end)
-        add("stock_merchants", "Merchants", 100, function()
-            UI.advisorStock = "merchants"
             UI.refresh()
         end)
     end
@@ -535,47 +495,6 @@ ForeverFlip.classicWindow(function()
         showButtons({})
     end
 
-    function refresh.gather(t)
-        local g = UI.advisorGather
-        local all = F.Advisor.visible("gather", F.Advisor.gathering(g))
-        local list = t.sort(all, function(e, column)
-            return ({ column == 1 and nameOf(e.key), e.usual, e.perDay, e.market, e.have, e.long })[column]
-        end)
-        fillRows(t, list, function(r, e)
-            r.advisorHideTab, r.advisorHideRow = "gather", e
-            r.key = e.key
-            r.icon:SetTexture(icon(e.id))
-            r.name:SetText(nameOf(e.key))
-            r.cols[1]:SetText(money(e.usual))
-            r.cols[2]:SetText(e.perDay and string.format("%.0f", e.perDay) or "-")
-            r.cols[3]:SetText(money(e.market))
-            r.cols[4]:SetText(e.have > 0 and e.have or "-")
-            r.cols[5]:SetText(money(e.long))
-        end)
-        t.empty:SetText(L("No prices of these materials yet: a full scan gives them."))
-        t.empty:SetShown(#all == 0)
-        local lines = { string.format(L("%s: what the market pays for, most gold a day first."), L(GROUP[g])) }
-        for i, p in ipairs(F.Advisor.processing(g)) do
-            if i > 3 then
-                break
-            end
-            lines[#lines + 1] = string.format(
-                L("%s: %s%d%% against selling the materials (%s)."),
-                p.name,
-                p.gain >= 0 and "+" or "",
-                UI.pct(p.gain),
-                L(p.gain > 0.1 and "craft it" or "sell the materials")
-            )
-        end
-        UI.advisorText:SetText(table.concat(lines, "\n"))
-        local ids = {}
-        for _, name in ipairs(F.Advisor.GATHER_ORDER) do
-            ids[#ids + 1] = "gather_" .. name
-            UI.advisorButtons["gather_" .. name]:SetEnabled(name ~= g)
-        end
-        showButtons(ids)
-    end
-
     function refresh.houses(t)
         F.Analytics.opened("houses")
         local all, scopes = F.Advisor.houses("page")
@@ -729,25 +648,6 @@ ForeverFlip.classicWindow(function()
         showButtons({})
     end
 
-    function refresh.merchants(t)
-        local all = F.Advisor.visible("merchants", F.Advisor.limited())
-        local list = t.sort(all, function(e, column)
-            return ({ column == 1 and nameOf(e.key, nil, e.name), e.npc, e.zone, e.price, e.visit })[column]
-        end)
-        fillRows(t, list, function(r, e)
-            r.advisorHideTab, r.advisorHideRow = "merchants", e
-            r.key = e.key
-            r.icon:SetTexture(icon(e.id))
-            r.name:SetText(nameOf(e.key, nil, e.name))
-            r.cols[1]:SetText(e.npc or "-")
-            r.cols[2]:SetText(e.zone or "-")
-            r.cols[3]:SetText(money(e.price))
-            r.cols[4]:SetText(e.visit and signed(e.visit) or "-")
-        end)
-        t.empty:SetText(L("No merchant with limited stock seen yet: open a merchant's window to record it."))
-        t.empty:SetShown(#all == 0)
-    end
-
     function UI.refreshAdvisor()
         if not UI.advisorTables then
             return
@@ -755,7 +655,7 @@ ForeverFlip.classicWindow(function()
         local view = UI.advisorView or "plan"
         local name = view
         if view == "stock" then
-            name = UI.advisorStock
+            name = "chars"
         end
         for key, t in pairs(UI.advisorTables) do
             t.show(key == name)
@@ -766,16 +666,8 @@ ForeverFlip.classicWindow(function()
         end
         refresh[name](t)
         if view == "stock" then
-            UI.advisorText:SetText(
-                UI.C.soft
-                    .. L(
-                        "Characters: every item your characters of this realm hold. Merchants: items sold a few at a time, and what a visit brings on the auction house."
-                    )
-                    .. "|r"
-            )
-            UI.advisorButtons.stock_chars:SetEnabled(name ~= "chars")
-            UI.advisorButtons.stock_merchants:SetEnabled(name ~= "merchants")
-            showButtons({ "stock_chars", "stock_merchants" })
+            UI.advisorText:SetText(UI.C.soft .. L("Every item your characters of this realm hold.") .. "|r")
+            showButtons({})
         end
     end
 end)

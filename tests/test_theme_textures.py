@@ -19,11 +19,13 @@ class ThemeTextureTests(unittest.TestCase):
     def test_the_kit_is_its_pictures_and_the_logo(self):
         # The whole look is drawn from these: the fills and outlines of cards, windows and fields,
         # the sheets of icons, marks and switches, the window's light, hatch and
-        # shadow, the buttons' gradient, the chart's column, stroke and halo, and a dot.
+        # shadow, the buttons' gradient, the chart's column, stroke and halo, a dot, the arrow of a run and the
+        # marks of the Map page.
         pictures = sorted(p.name for p in (ADDON / "Media").glob("*.tga"))
         self.assertEqual(
             pictures,
             [
+                "Codex-arrow.tga",
                 "Codex-btn.tga",
                 "Codex-clip-ring.tga",
                 "Codex-column.tga",
@@ -38,6 +40,7 @@ class ThemeTextureTests(unittest.TestCase):
                 "Codex-halo.tga",
                 "Codex-hatch.tga",
                 "Codex-icons.tga",
+                "Codex-mapmarks.tga",
                 "Codex-marks.tga",
                 "Codex-ring.tga",
                 "Codex-round.tga",

@@ -15,9 +15,7 @@ F.Merchant.offers()
 class LimitedGoodsTests(unittest.TestCase):
     def test_only_goods_without_a_limit_set_a_material_price(self):
         run(SHOP + """assert(F.Crafting.merchantPrice(10) == nil, tostring(F.Crafting.merchantPrice(10)))
-        assert(F.Crafting.merchantPrice(11) == 30)
-        F.Merchant.learnLimited()
-        assert(F.db.limited[10].price == 40, 'Advisor still knows him')""")
+        assert(F.Crafting.merchantPrice(11) == 30)""")
 
     def test_a_price_without_a_limit_is_kept_after_a_visit_to_a_limited_merchant(self):
         run(SHOP + """merchantItems[1].available = nil; merchantItems[1].price = 60
@@ -33,10 +31,8 @@ class LimitedGoodsTests(unittest.TestCase):
         UnitName = function() return hidden end
         F.Compat.playerSpot = function() return 1, 0.5, 0.5 end
         assert(F.Compat.npcName() == nil)
-        F.Merchant.learnLimited()
         F.Merchant.learnSellers()
         F.Merchant.learnDiscount()
-        assert(F.db.limited[10].price == 40 and F.db.limited[10].npc == nil)
         for _, by in pairs(F.db.sellers or {}) do assert(by[hidden] == nil) end
         UnitName = function() return 'Innkeeper' end
         assert(F.Compat.npcName() == 'Innkeeper')""")

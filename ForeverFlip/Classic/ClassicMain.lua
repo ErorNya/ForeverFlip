@@ -1276,6 +1276,10 @@ ForeverFlip.classicWindow(function()
             end)
             c:SetPoint("TOPLEFT", left, "TOPLEFT", NAV_X, NAV_Y - (i - 1) * NAV_STEP)
             c.group = group
+            if group.new then
+                UI.common.newPlate(c)
+                UI.common.newTip(c)
+            end
             UI.categories[i] = c
             c.subs = {}
             UI.menuKids = UI.menuKids or {}
@@ -1336,6 +1340,7 @@ ForeverFlip.classicWindow(function()
             "levelling",
             "journal",
             "advisor",
+            "farm",
             "settings",
         }) do
             local page = CreateFrame("Frame", nil, right)
@@ -1358,11 +1363,12 @@ ForeverFlip.classicWindow(function()
         UI.createLevelling(UI.pages.levelling)
         UI.createJournal(UI.pages.journal)
         UI.createAdvisor(UI.pages.advisor)
+        UI.createFarm(UI.pages.farm)
         UI.createSettings(UI.pages.settings)
         UI.show(F.db.ui and F.db.ui.section or "deals:all")
     end
 
-    -- Six entries on the left, in the order of the work: buy, plan what to buy, craft, sell, look at the
+    -- The entries on the left, in the order of the work: buy, farm, plan what to buy, craft, sell, look at the
     -- results, set up. Deals go from all of them to each way of buying (resale, vendor, bids); the deals
     -- of the shopping list sit with the list. A group of several pages opens them under it. The page ids
     -- (UI.show) stay the same. Groups remember the page shown last.
@@ -1370,6 +1376,19 @@ ForeverFlip.classicWindow(function()
         {
             label = "Deals",
             pages = {}, -- All, then the bought strategies of F.STRATEGIES (below)
+        },
+        -- What to gather and which merchants to visit on the way (ClassicFarm.lua).
+        {
+            label = "Farm",
+            new = true, -- UI.common.newTip
+            pages = {
+                { "farm:all", "Everything" },
+                { "farm:gather", "Gather" },
+                { "farm:vendors", "Vendors" },
+                { "farm:map", "Map" },
+                { "farm:run", "Run" },
+                { "farm:runs", "My runs" },
+            },
         },
         {
             label = "Shopping list",
@@ -1403,6 +1422,7 @@ ForeverFlip.classicWindow(function()
                     "Journal and profit",
                     kids = {}, -- All, then every strategy of F.STRATEGIES (below)
                 },
+                { "farm:loot", "Loot" },
             },
         },
         -- The Advisor: what to do next with the money, the stock and the time (UIAdvisor.lua).
@@ -1411,7 +1431,6 @@ ForeverFlip.classicWindow(function()
             pages = {
                 { "advisor:plan", "Plan" },
                 { "advisor:positions", "Stock review" },
-                { "advisor:gather", "Gathering" },
                 { "advisor:learn", "To learn" },
                 { "advisor:houses", "Houses" },
                 { "advisor:rivals", "Rivals" },
@@ -1429,6 +1448,7 @@ ForeverFlip.classicWindow(function()
                 { "settings:messages", "Alerts" },
                 { "settings:display", "Interface" },
                 { "settings:tooltips", "Tooltips" },
+                { "settings:farm", "Farm" },
                 { "settings:keys", "Shortcuts" },
                 { "settings:data", "Data" },
             },
@@ -1456,6 +1476,7 @@ ForeverFlip.classicWindow(function()
     end
 
     function UI.groupOf(id)
+        id = UI.common.farm.menuID(id)
         for _, group in ipairs(UI.GROUPS) do
             for _, entry in ipairs(group.pages) do
                 if entry[1] == id then
@@ -1493,6 +1514,7 @@ ForeverFlip.classicWindow(function()
 
     function UI.layoutMenu(group, id)
         F.Log.phase("layoutPasses")
+        id = UI.common.farm.menuID(id)
         UI.menuGroup, UI.menuId = group, id
         local left = UI.leftPanel
         local y, step = NAV_Y, menuStep(group, id)
@@ -1604,6 +1626,7 @@ ForeverFlip.classicWindow(function()
             ["settings:share"] = "settings:scan",
             ["settings:sniper"] = "settings:scan",
             ["settings:developer"] = "settings:messages",
+            ["advisor:gather"] = "farm:gather",
         })[id] or id
         if F.Log.dev() then
             F.Log.trace("show", "%s", tostring(id))
@@ -1641,6 +1664,10 @@ ForeverFlip.classicWindow(function()
         end
         if page == "advisor" then
             UI.advisorView = filter ~= "" and filter or "plan"
+        end
+        if page == "farm" then
+            UI.farmView = filter ~= "" and filter or "all"
+            F.FarmView.opened(UI.farmView)
         end
         if page == "journal" then
             UI.journalFilter = filter ~= "" and filter or "all"

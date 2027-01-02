@@ -201,7 +201,7 @@ ForeverFlip.classicWindow(function()
             way, open = UI.common.tipWay(key, id, bound)
         end
         local best, _, bestRoute, bestEntry, close =
-            recommendation(UI.chainFor(key, id, chainAdvice, now, sellQty, crafts, plan), way)
+            recommendation(UI.chainFor(key, id, chainAdvice, now, sellQty, crafts, plan, way), way)
         if selling and deal and U.finite(deal.cost) and (deal.qty or 0) > 0 then
             UI.common.tipDealLots(tooltip, deal, grey)
         end
@@ -219,6 +219,8 @@ ForeverFlip.classicWindow(function()
                 tooltip:AddLine("    " .. UI.C.warn .. UI.common.choiceNote() .. "|r", 1, 1, 1, true)
             elseif left then
                 tooltip:AddLine("    " .. grey(left), 1, 1, 1, true)
+            elseif bestRoute == "auction" and bestEntry.unlikely then
+                tooltip:AddLine("    " .. grey(UI.common.unlikelyNote(bestEntry)), 1, 1, 1, true)
             end
         elseif bestEntry and bestEntry.unlikely then
             tipLine(tooltip, "  " .. L("Recommendation"), UI.C.gold .. L("hold, nothing sells now") .. "|r", 1, 0.82, 0)
@@ -236,7 +238,7 @@ ForeverFlip.classicWindow(function()
             section("References")
             local ref = UI.referenceFor(key, h, now)
             UI.common.tipReferences(line, ref)
-            UI.common.tipTrend(tooltip, h, now, ref, grey, line)
+            UI.common.tipTrend(tooltip, h, now, ref, grey, line, UI.common.tipLeaving(id, now, best and bestRoute))
         end
         if not h and not bound and prefs.tooltipDemand ~= false then
             UI.common.tipGearDemand(

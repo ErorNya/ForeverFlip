@@ -11,6 +11,78 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ### Added
 
+- **Farm says where to spend the time you have.** The new tab lists which ore, herbs or cloth to gather in which zone and which merchant sells goods that bring more at the
+  auction house, for 20 minutes, an hour or without a limit. It uses the prices and the columns of Deals and takes off the way there and the time for posting. A full scan changes its rows a few
+  seconds after it ends. The list is worked out as soon as the prices are there, so it stands when you open the page, also during a scan or a fight. **Everything** is Gather and Vendors
+  together, and the line under the table says how many of each. It opens anywhere,
+  so you can look before you ride out. It stands right under Deals in the menu and is marked **NEW**, because much of it has not been tested in the game yet and mistakes are possible; its
+  tooltip says so. Classic 3.5 has it in the auction window and in a small window of its own, and Simple has a Farm tab.
+- **Farm learns from time spent in the zone.** Riding there, pauses and visits to merchants no longer lower the hourly estimate. An empty loop counts.
+  The hint shows how many stops paid off and how much other players looking for the same goods changed the estimate. On Retail, Where to go uses the time you chose
+  and a vein's tooltip prices each quality separately.
+- **Gather gives examples for Fishing and Skinning in your current zone.** On WoW Forever you can see catches and hides other players found. On Retail the tips draw on the fishing journal and name the local beast lure.
+  On Forever, some hints also tell you where to fish or which creature to look for. A run measures what you bring back. These runs stay on your computer.
+- **The map distinguishes a nearby sighting from a recorded find in WoW Forever.** On Mount Hyjal, you can see where to start looking for Marefoil until Farm learns a spot.
+- **Retail waits for three separate stops before estimating a new loop.** Farm recognises ore and herbs in older zones, including materials with three qualities.
+  Herbs you plant count towards your loot and stay off the wild gathering map.
+- **Farm shows how long you waited for a merchant to have an item again.** The figure appears after three recorded returns in one session. Your visits cannot tell when the next delivery will arrive.
+- **Your first estimate can use recent runs from three or more players.** WoW Forever and each Retail region have separate figures. Your own hour replaces the estimate.
+  Sending your weekly totals through Sync takes a separate choice because the upload is public.
+- **A run shows the way.** Start one, and a card on the screen points to the next stop and says what your loot is worth and how much gold an hour that is. The loop fits your time and
+  passes as many places as it can, because a vein comes back somewhere else in the zone. A run survives `/reload` and waits, paused, when you leave the game. The card opens in the lower
+  right corner, and once you drag it somewhere it stays there.
+- **A run leaves an empty stop by itself.** A zone keeps up only some of its veins at a time: Teldrassil has about 3 in 14 places, so most stops have nothing. Stand at one and gather nothing, and the
+  card counts down and points at the next: 4 seconds with Find Minerals or Find Herbs on, 10 without, never in a fight or while you mine. An addon cannot read the dots of the minimap. When you
+  see from afar that nothing is there, **Skip stop** goes on at once, also by its key binding. A vein you find after all takes the empty stop back.
+- **When a whole loop is empty, the card offers another layer.** Busy zones of WoW Forever run in several copies, each with its own veins, and the game moves you when you join the group of someone in
+  another one. **Other layer** explains that, and **Ask in General** sends the one line you see on the card, once per click. After the move the loop starts again at the nearest stop.
+- **On WoW Forever the arrow leads you over ground you can walk.** It goes round cliffs, walls and lakes, up the slope that can be climbed and through the mouth of the cave, and the distance on the
+  card is that of the way. The last line of the card says what comes next: **Climb starts in 120 yd**, **Cave entrance in 40 yd**, water, the way out of a building, a ship, a zeppelin, the
+  tram, a lift or a portal. Where no way is known, and on Retail, where you fly, the arrow points straight at the goal.
+- **The maps draw your way to the goal.** A bright green line goes from you to the next stop or merchant on the Farm map, on the game's world map and on the minimap, and moves with you. The
+  next climb, cave entrance or ship on it is marked and named.
+- **Your own find corrects a spot on the list.** The spots other players recorded are where they stood, to a tenth of a percent of the map, so a dot can be a dozen yards from the vein. Once you
+  gather there, the dot and the arrow use the place where you stood.
+- **Point at a dot to see which materials players found nearby in WoW Forever.** The tooltip marks those known only from Classic and gives the date of the list.
+  A rich thorium vein keeps its skill of 275 after you mine it. A find already on the list counts once, even when Sync brings it back.
+- **WoW Forever has four more cloth routes.** Look for linen on Zephras Isle, silk and mageweave in the Riverglades and runecloth on Mount Hyjal.
+  The map shows the enemies' levels and how many solo kills went into the estimate.
+- **The loop takes in places your other addons know.** On Mount Hyjal, Heavy Thorium needs Mining 300 and Demonsage and Marefoil need Herbalism 300.
+  With only one or two stops the map tells you how many more you need. A loop takes three.
+- **Farm uses players' flight times for 156 directions in WoW Forever.** Your own flight replaces the estimate for that direction. The way back can take longer.
+- **Farm has a map with every known place, and you can draw your own route on it.** Left click goes into a zone and right click goes back out, as on the game's own map. Click the places
+  you want in the order you want to ride them, in one zone or across several, and **Start run** follows that route. **Only what I can gather** shows or hides what your skill is not
+  enough for. Every **Map** button of Farm and of the card leads to this page. Ore is blue and herbs are pink, with a dark rim, because on the brown and green maps of the game softer colours
+  could not be told from the ground.
+- **The mouse wheel zooms the Farm map.** It goes in at the pointer, up to almost five times, so places that stand close together come apart. Drag the enlarged map to look around; the dots keep
+  their size.
+- **The map shows merchants too.** They are square with a bag on them: golden when something there pays now, grey when nothing does. Point at one to see his goods, their cost and profit, and click
+  a golden one to start a run to him. **Merchants** under the map shows them alone.
+- **Start run leads to a merchant too.** The arrow on the card points at him, so no pin is needed on the map, and after him at the auction house. Start farming on the way, or press **Add to
+  run** while you farm, and the visit and the farming are one run. At his window the card goes through the same list as the merchant window, in the same order and for the same sums, and
+  says what all of it brings.
+- **Several runs can wait.** **Start run** opens the Run page, where the runs that are not finished stand in the table. Another run sets the first aside with what it brought, and **Resume** goes
+  back to it.
+- **Delete run takes a run off Run or My runs.** That is for one started by mistake or one that brought nothing. **Undo** beside it brings the run back, one under way with its loot.
+- **Places of ore and herbs on the world map and the minimap.** The map on M shows every place, the merchants, the loop of your run and the way to the next stop.
+  A merchant's bag is golden when something there pays now, and pointing at it names the goods. A button in the upper right corner of the map hides and shows all
+  of it, and a right click there chooses between ore, herbs, merchants and the run alone. The minimap shows your run until you choose more. On WoW Forever, players have recorded at least one material near 7,756 of 18,028 places.
+  Retail starts with 436 places on 12 maps, including Atal’Aman and Slayer’s Rise. **Reported in Retail** marks them on the map. Your finds refine the list, and Sync can add places two players have found.
+- **Places from GatherMate2, GatherLite and Questie are used when you have them.** Farm adds the ones it does not have itself, so Questie brings more ore and herbs of Mount Hyjal and Zephras
+  Isle, and merchants new in WoW Forever. Nothing of theirs is saved or sent, and Farm works the same without them. The switch is in Settings, Farm.
+- **WoW Forever and Retail each have a list of merchants of their own.** On WoW Forever it is 907 merchants, and players' records back 11,193 of the 11,870 offers. On Retail it is
+  428 merchants from AllTheThings, each compared with a second database, and one whom the two put in different places is left out. **In stock** now also means that other players saw it and he never
+  runs out of it, **maybe there** that he has only a few at a time, and **not seen** that the records are missing or disagree. Only what is in stock counts. What you see at a merchant yourself stands before the
+  list, also when it has sold out. Farm also says when the best merchant is one who walks a long way.
+- **The loop leaves out veins you cannot mine yet.** A rich vein of thorium needs Mining 275 and a small one 245. With 250 the map, the loop and the gold an hour count only the small
+  ones, and a zone with rich veins alone waits until you have the skill.
+- **Merchants with few of an item are remembered by realm, merchant and item.** Farm tells what was left at your last visit and when it is likely back, and counts only what
+  somebody has seen in stock. What does not sell well at the auction house can still pay as dust for an enchanter.
+- **Everything you loot is written down, without a button.** Analytics has the page Loot, and My runs says what each run and visit to a dungeon was expected to bring, what it was worth and
+  what it really sold for. After an hour in a zone the table shows your own rate instead of the careful first figure marked with ~.
+- **See how many others farm in a zone, if you want to.** Turn it on with Share and see. Only the zone, the material and what merchants have left are sent, never where you stand,
+  your gold or your bags. What one player reports counts once a second one confirms it. It is off until you agree, and Sync asks on its own.
+- **Ore and herbs you need yourself count at their full price.** That is what the shopping list, Keep in stock and your levelling plan still have to buy.
 - **The Buy page says whether an item is worth flipping.** Open an item, and the line over its auctions says what it sells at, the most to pay for one, how
   many stand at or under that and for how much, the profit, and how many sell a day. It uses the figures of Deals, so the two never disagree. When it does
   not pay, one sentence says why. **Fill quantity** writes the number into the box, and Buy still needs its own click. Type another selling price to see what
@@ -44,6 +116,15 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ### Fixed
 
+- **Selling, the item tooltip and the Advisor give one answer about an item you hold.** Of Holiday Spirits bought to resell, Selling said AH while the tooltip said Vendor at 12c, because at the
+  current low price lost deposits would take the whole sale and the tooltip then left the auction house out. It now names the way Selling uses, and both say when nobody is likely to pay
+  the price. The Advisor had a rule of its own for merchants and now follows Selling too.
+- **Holiday goods nobody buys any more go to a merchant.** From 31 December Forever Flip stops waiting for a better price on Winter Veil goods you bought to resell. It sends them to a merchant when the
+  Sale chance at your price is under 10%, and Selling gives the reason. Your own choice of AH or vendor on Selling still comes first.
+- **The tooltip no longer says "sell without hurry" about an item to sell now.** The line about a price below its 30-day level stays away when the item goes to a merchant or its holiday is ending.
+- **Sniper is grey while the auction house is closed, like Full scan and Check all.** In the window you open elsewhere the button could be pressed and the card under
+  the menu said the sniper was running, though it can search only at an auctioneer. A sniper you left on starts again by itself on your next visit, and you can
+  still switch it anywhere on **Settings > Scanning**.
 - **The sniper finds resale and market reset deals that only a full scan showed.** It looked at what your own scans had seen sell and skipped the rest. A full scan
   also counts the sales Sync brings from the site, and it lists market resets, so such lots appeared only after one, often when they were gone. The sniper now
   uses the same prices for both. An item that nobody has been seen buying still needs a full scan.
@@ -65,8 +146,15 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
   character move to their right day by themselves. Older days keep the totals they had. The days of a price chart still follow UTC, because
   those prices are shared between players.
 
+- **Crafting knows the merchant's price of more materials.** Deathweed and Elemental Flux were counted at about four times what a merchant asks, because their price was guessed from what he pays. Everything
+  a merchant always has now counts at his listed price, less your discount.
+- **The "?" on Buy materials points to the nearest merchant.** It knew six merchants in the capitals. Now it takes the closest one on Farm's list, and one you visited yourself stands before it.
+- **Spring Circlet and 116 soulbound items are no longer offered for disenchanting.** The game refuses them, and the list the addon came with was of an older build.
+
 ### Changed
 
+- **Gathering and the list of merchants moved from the Advisor to Farm.** The Advisor had a page for each, without a place to go. A hint on Farm says when crafting from a material pays
+  more than selling it, as the old page did.
 - **The Advisor and Deals draw faster after a big scan.** With 2,600 deals on the list, the Advisor's plan is ready in less than half the time, and **Best buys for your gold** is no
   longer worked out again on every redraw. Deals takes about a seventh less. The game's frame waits for a page while it is drawn, so scrolling and clicking are smoother while a scan or
   the sniper brings new prices.
@@ -83,6 +171,18 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ### Development
 
+- `tools/make_places.py` writes the lists of places and merchants from CMaNGOS classic-db, VMaNGOS, AllTheThings and players' recordings, with WoW Forever loops worked out beforehand by the addon's own
+  `FarmRoute.lua`. `tools/make_gather.py` reads VoidLayer reports and the profession data for each game. `tools/make_seen.py` reads the recordings, `tools/make_forever.py` checks EG Link and Polestar, `tools/make_merchants.py` decides which merchant of WoW Forever counts as proved and `tools/make_retail.py` which one of Retail.
+  `tools/make_prices.py` works out what clothes and weapons cost, because the price in Retail's item table is the one from before the levels were pressed together. `Modules/FarmAddons.lua` reads the other addons in slices, 88 ms in all for Questie's list.
+  Working out what to farm takes some 45 ms on a made-up house with 1,197 histories, so it is done in slices between frames and the page shows the last answer meanwhile. Each frame gives it at least
+  1 ms while somebody waits for the first list, because a full scan used to take the whole share: the list came after 37 seconds at 60 frames a second and now comes after 0.07.
+- The frame on the world map stands on level 2010. The game draws explored ground on 2002 of its map, which covered every dot before, and its first pins on 2014.
+- `Modules/FarmWalk.lua` looks for the way in slices of 3 ms at most. `Data/WalkForever.lua` (1.2 MB) says where one can walk, in squares of 8 yards with every floor of a building or cave, and is made by
+  `tools/walk` from the map files of an installed client. A way of 500 yards takes 4 ms in all, one across Kalimdor 70 ms.
+- The dots of the Farm map, the world map and the minimap keep what they were given (`M.canvas` in `UI/UIFarmMap.lua`), because a redraw of 826 dots with nothing changed made 4,207 calls into
+  the game; it makes 77 now. The minimap looks at the places around the player instead of the whole zone twenty times a second, and the search for the way on foot takes about a fifth less time.
+- `tests/test_farm_data.py` compares the bundled lists with each other: zones, sides, limits, prices, skills and doubled places. `Data/Merchants.lua` is gone, because it was a second list of
+  merchants. `tools/make_static.py` takes the items nobody can disenchant from the client's `ItemSparse`.
 - `tests/test_page_cost.py` counts the Lua steps and calls of a redraw of Deals, the Advisor and Buy, so a change that makes one of them dear fails a test. On a made-up house with 2,600 deals
   the plan went from 1.73 to 1.20 million steps (12.8 to 5.5 ms), Deals from 2.36 to 2.02 million (9.8 to 8.4 ms) and an open Best buys without news from 1.77 to 0.04 million.
 - `Data.soldDays` adds up the sales of the packed daily rows without a table for each day, `Data.coldPlace` finds a packed field once per record, and

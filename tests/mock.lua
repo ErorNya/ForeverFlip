@@ -8,6 +8,14 @@ end
 -- gave one number, a due time set on one clock and read on the other passed every test, and the
 -- login tasks never ran in the game.
 uptimeFrom = 1700000000
+-- The corner of the screen: a test that hovers sets its own.
+function GetCursorPosition()
+    return 0, 0
+end
+mouseDown = false -- the left button, for a test that drags
+function IsMouseButtonDown()
+    return mouseDown
+end
 function GetTime()
     return now - uptimeFrom
 end
@@ -260,6 +268,9 @@ end
 function methods:CreateTexture()
     return widget("Texture", self)
 end
+function methods:CreateLine()
+    return widget("Line", self)
+end
 function methods:SetSize(width, height)
     self.width, self.height = width, height
 end
@@ -327,7 +338,12 @@ function CreateFrame(kind, name, parent, template)
     local w = widget(kind, parent)
     w.template = template
     -- These come with Blizzard_AuctionHouseUI, which the game loads at the first auction house only.
-    if type(template) == "string" and template:find("AuctionHouse", 1, true) and AuctionHouseFrame == nil and houseLoads then
+    if
+        type(template) == "string"
+        and template:find("AuctionHouse", 1, true)
+        and AuctionHouseFrame == nil
+        and houseLoads
+    then
         error("Couldn't find inherited node: " .. template, 2)
     end
     if template == "ColumnDisplayButtonShortTemplate" then
@@ -841,7 +857,7 @@ function GameTooltip:GetItem()
 end
 
 -- Merchant
-merchantItems = {} -- { id, price, quantity, available, extended }
+merchantItems = {} -- { id, price, quantity, available, extended, late = no link yet, blank = nothing known yet }
 merchantBought = {}
 -- Units of merchant purchases that reached the bags, by item; merchantRefuses: the merchant takes
 -- no call (no room, sold out).
@@ -853,6 +869,7 @@ C_MerchantFrame = {
     GetItemInfo = function(i)
         local m = merchantItems[i]
         return m
+            and not m.blank
             and {
                 name = items[m.id].name,
                 price = m.price,
@@ -864,7 +881,15 @@ C_MerchantFrame = {
     end,
 }
 function GetMerchantItemLink(i)
-    return link(merchantItems[i].id)
+    return not merchantItems[i].late and link(merchantItems[i].id) or nil
+end
+function GetMerchantItemID(i)
+    return merchantItems[i] and merchantItems[i].id
+end
+LE_LOOT_FILTER_ALL, LE_LOOT_FILTER_CLASS, LE_LOOT_FILTER_BOE = 1, 2, 7
+merchantFilter = LE_LOOT_FILTER_CLASS
+function GetMerchantFilter()
+    return merchantFilter
 end
 function BuyMerchantItem(i, qty)
     merchantBought[#merchantBought + 1] = { i, qty }
@@ -969,4 +994,311 @@ function enableTimeLeft()
         local a = replicated[i]
         return a and (a.timeLeft or 4)
     end
+end
+
+-- The open world: maps, riding, veins and enemies (Farm). enableWorld() puts the player in Elwynn Forest.
+-- world.maps[id] = { name, kind (3 a zone, 5 a cave), parent, wide, high, c, n, w (its north-west corner in yards of
+-- its continent), low, top }. world.points[map] = flight points.
+function enableWorld()
+    world = {
+        map = 1429,
+        x = 0.5,
+        y = 0.5,
+        facing = 0,
+        speed = 0,
+        maps = {
+            [947] = { name = "Azeroth", kind = 1 },
+            [1415] = {
+                name = "Eastern Kingdoms",
+                kind = 2,
+                parent = 947,
+                wide = 40000,
+                high = 26667,
+                c = 0,
+                n = 10000,
+                w = 20000,
+                on947 = { 0.55, 0.95, 0.1, 0.9 },
+            },
+            [1429] = {
+                name = "Elwynn Forest",
+                kind = 3,
+                parent = 1415,
+                wide = 3470,
+                high = 2314,
+                c = 0,
+                n = -7939,
+                w = 1535,
+            },
+            [1436] = {
+                name = "Westfall",
+                kind = 3,
+                parent = 1415,
+                wide = 3500,
+                high = 2333,
+                c = 0,
+                n = -9400,
+                w = 3016,
+            },
+            [1453] = {
+                name = "Stormwind City",
+                kind = 3,
+                parent = 1415,
+                wide = 1737,
+                high = 1159,
+                c = 0,
+                n = -7995,
+                w = 1722,
+            },
+            [1440] = {
+                name = "Ashenvale",
+                kind = 3,
+                parent = 1415,
+                wide = 5767,
+                high = 3844,
+                c = 1,
+                n = 4672,
+                w = 1700,
+            },
+            [1500] = {
+                name = "Fargodeep Mine",
+                kind = 5,
+                parent = 1429,
+                wide = 200,
+                high = 133,
+                c = 0,
+                n = -9800,
+                w = 200,
+            },
+        },
+        points = {},
+        loot = {},
+        tracking = {},
+    }
+    CreateVector2D = function(x, y)
+        return { x = x, y = y }
+    end
+    local function map(id)
+        return world.maps[id]
+    end
+    C_Map = C_Map or {}
+    C_Map.GetBestMapForUnit = function()
+        return world.map
+    end
+    C_Map.GetPlayerMapPosition = function(id)
+        local here, there = map(world.map), map(id)
+        if not here or not here.wide or not there or not there.wide or here.c ~= there.c then
+            return nil
+        end
+        local n, w = here.n - world.y * here.high, here.w - world.x * here.wide
+        local x, y = (there.w - w) / there.wide, (there.n - n) / there.high
+        return x >= 0 and x <= 1 and y >= 0 and y <= 1 and { x = x, y = y } or nil
+    end
+    C_Map.GetMapInfo = function(id)
+        local m = map(id)
+        return m and { mapID = id, name = m.name, mapType = m.kind, parentMapID = m.parent or 0 }
+    end
+    C_Map.GetMapWorldSize = function(id)
+        local m = map(id)
+        return m and m.wide or 0, m and m.high or 0
+    end
+    -- Where a map lies on another one: by yards of the continent, or as the map says (`on947`).
+    C_Map.GetMapRectOnMap = function(id, top)
+        local m, over = map(id), map(top)
+        local said = m and m["on" .. top]
+        if said then
+            return said[1], said[2], said[3], said[4]
+        elseif m and over and m.wide and over.wide and m.c == over.c then
+            local left, high = (over.w - m.w) / over.wide, (over.n - m.n) / over.high
+            return left, left + m.wide / over.wide, high, high + m.high / over.high
+        end
+        return 0, 0, 0, 0
+    end
+    C_Map.GetMapChildrenInfo = function(id)
+        local out = {}
+        for kid, m in pairs(world.maps) do
+            if m.parent == id then
+                out[#out + 1] = C_Map.GetMapInfo(kid)
+            end
+        end
+        table.sort(out, function(a, b)
+            return a.mapID < b.mapID
+        end)
+        return out
+    end
+    C_Map.GetMapInfoAtPosition = function(id, x, y)
+        for _, kid in ipairs(C_Map.GetMapChildrenInfo(id)) do
+            local left, right, high, low = C_Map.GetMapRectOnMap(kid.mapID, id)
+            if kid.mapType <= 3 and x >= left and x <= right and y >= high and y <= low then
+                return kid
+            end
+        end
+        return C_Map.GetMapInfo(id)
+    end
+    C_Map.GetMapHighlightInfoAtPosition = function(id, x, y)
+        local at = C_Map.GetMapInfoAtPosition(id, x, y)
+        if at and at.mapID ~= id then
+            local left, right, high, low = C_Map.GetMapRectOnMap(at.mapID, id)
+            return 77, nil, 1, 1, right - left, low - high, left, high
+        end
+    end
+    C_Map.GetFallbackWorldMapID = function()
+        return 947
+    end
+    C_Map.GetMapArtLayers = function(id)
+        return map(id) and { { layerWidth = 1002, layerHeight = 668, tileWidth = 256, tileHeight = 256 } }
+    end
+    C_Map.GetMapArtLayerTextures = function()
+        return { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 }
+    end
+    C_MapExplorationInfo = {
+        GetExploredMapTextures = function()
+            return {
+                { textureWidth = 300, textureHeight = 200, offsetX = 40, offsetY = 60, fileDataIDs = { 21, 22 } },
+            }
+        end,
+    }
+    C_Map.GetMapLevels = function(id)
+        local m = map(id)
+        return m and m.low or 0, m and m.top or 0
+    end
+    C_Map.GetWorldPosFromMapPos = function(id, at)
+        local m = map(id)
+        if m and m.wide then
+            return m.c, { x = m.n - at.y * m.high, y = m.w - at.x * m.wide }
+        end
+    end
+    waypoints = {}
+    C_Map.CanSetUserWaypointOnMap = function()
+        return true
+    end
+    C_Map.SetUserWaypoint = function(point)
+        waypoints[#waypoints + 1] = point
+    end
+    C_Map.OpenWorldMap = function(id)
+        world.opened = id
+    end
+    C_TaxiMap = {
+        GetTaxiNodesForMap = function(id)
+            return world.points[id] or {}
+        end,
+    }
+    C_Minimap = {
+        GetViewRadius = function()
+            return world.radius or 200
+        end,
+        GetNumTrackingTypes = function()
+            return #world.tracking
+        end,
+        GetTrackingInfo = function(i)
+            return world.tracking[i]
+        end,
+        SetTracking = function(i, on)
+            world.tracking[i].active = on
+        end,
+    }
+    C_FriendList = {
+        SetWhoToUi = function() end,
+        SendWho = function(text)
+            world.who = text
+        end,
+        GetNumWhoResults = function()
+            return world.count or 0, world.count or 0
+        end,
+    }
+    GetPlayerFacing = function()
+        return world.facing
+    end
+    GetUnitSpeed = function()
+        return world.speed, 7
+    end
+    UnitOnTaxi = function()
+        return world.taxi == true
+    end
+    UnitIsAFK = function()
+        return world.afk == true
+    end
+    UnitLevel = function()
+        return world.level or 60
+    end
+    IsInInstance = function()
+        return world.dungeon ~= nil, world.dungeon and "party" or "none"
+    end
+    GetInstanceInfo = function()
+        return world.dungeon
+    end
+    IsFishingLoot = function()
+        return world.fishing == true
+    end
+    GetNumLootItems = function()
+        return #world.loot
+    end
+    GetLootSlotLink = function(i)
+        return world.loot[i].id and link(world.loot[i].id)
+    end
+    GetLootSourceInfo = function(i)
+        return world.loot[i].from, world.loot[i].count
+    end
+    ForeverFlip.FarmTrip.reset()
+    ForeverFlip.FarmPlan.reset()
+    fire("PLAYER_ENTERING_WORLD", false, true)
+    fire("BAG_UPDATE", 0)
+    fire("BAG_UPDATE_DELAYED")
+end
+-- Opens a loot window with { { id, count }, ... } from an object ("GameObject"), an enemy ("Creature") or a thing in
+-- the bags ("Item") of that number, and takes it all into the bags.
+local spawned = 0
+function loot(kind, number, list)
+    spawned = spawned + 1
+    local guid = kind and string.format("%s-0-3110-0-47-%d-%010X", kind, number, spawned)
+    if kind == "Item" then
+        guid = "Item-3110-0-4000000000000001"
+    end
+    world.loot = {}
+    for i, e in ipairs(list) do
+        world.loot[i] = { id = e[1], count = e[2] or 1, from = guid }
+    end
+    fire("LOOT_READY", true)
+    fire("LOOT_OPENED", true)
+    for _, e in ipairs(list) do
+        gain(e[1], e[2])
+    end
+    fire("BAG_UPDATE_DELAYED")
+    world.loot = {}
+end
+-- Things come into the bags: onto their own stack, or into a free slot of the first bag.
+function gain(id, count)
+    bags[0] = bags[0] or {}
+    local free
+    for slot = 1, 16 do
+        local item = bags[0][slot]
+        if item and item.itemID == id then
+            item.stackCount = item.stackCount + (count or 1)
+            free = nil
+            fire("BAG_UPDATE", 0)
+            return
+        elseif not item then
+            free = free or slot
+        end
+    end
+    putBag(0, free, id, count)
+    fire("BAG_UPDATE", 0)
+end
+-- Moves the player to a spot of a map (0 to 1) at `speed` yards a second, a tenth of a second at a time.
+function ride(map, x, y, speed)
+    speed = speed or 11.2
+    world.speed = speed
+    local m = world.maps[map]
+    assert(world.map == map, "ride inside one map")
+    for _ = 1, 100000 do
+        local dx, dy = (x - world.x) * m.wide, (y - world.y) * m.high
+        local far = math.sqrt(dx * dx + dy * dy)
+        if far <= speed * 0.1 then
+            break
+        end
+        world.facing = math.atan2(-dx, -dy) % (2 * math.pi)
+        world.x, world.y = world.x + dx / far * speed * 0.1 / m.wide, world.y + dy / far * speed * 0.1 / m.high
+        run(0.1)
+    end
+    world.x, world.y, world.speed = x, y, 0
+    run(0.1)
 end

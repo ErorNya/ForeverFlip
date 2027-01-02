@@ -84,7 +84,9 @@ All money values are in **copper**. All times are Unix timestamps in seconds (`t
 | `sniperStats` | table | Advisor: `{ since, seconds, found, foundProfit, bought, boughtProfit }`, what became buyable while the sniper ran and what of it was bought. |
 | `rivals` | table | Advisor: `rivals[scope][seller] = { cheapest, items = { key = the lot last counted }, hits = { times undercut, last 7 days }, last = item key, at }`, from price checks of the player's items. |
 | `trainers` | table, made at the first trainer | WoW Forever: `trainers["A" or "H"][spellID]` = `{ cost, skill, name, at }`, what a visited trainer asks for a recipe, with the discount of that character's standing. |
-| `limited` | table | Advisor: `limited[itemID] = { name, npc, zone, price, avail, at, full, fullAt }`, merchants that sell an item a few at a time. |
+| `limited` | table, in older files | Merchants that sell an item a few at a time, as the Advisor kept them until 0x40b. Nothing reads or writes it now except migration 17. It stays in the file, so an older version can use it again. |
+| `stock` | table | Farm: what merchants had at your last visit. `stock[scope][npc]` = `"item,price,avail,most,at,gone,wait;"` for each item: units left (`-1` = any number), the most seen, the time, when it was first seen sold out, and the shortest time after which it was back. |
+| `farm` | table, made when first needed | Everything else of the Farm tab, see [`farm`](#farm). |
 
 ## `settings`
 
@@ -257,6 +259,45 @@ The [tooltip controls](user-guide.md#item-tooltips) also save optional switches 
 lines. `tooltipHeading`, `tooltipSelling`, `tooltipTimes`, `tooltipRecommendation`, `tooltipDemand`,
 `tooltipReferences`, `tooltipChart`, `tooltipStock`, `tooltipWarnings` and `tooltipLevelling` default to visible when absent.
 
+Farm, set on its pages and on Settings → Farm:
+
+| Field | Default | Meaning |
+|---|---:|---|
+| `farmTime` | `20` | Minutes to spend: 20, 60, or 0 for no limit. |
+| `farmGold` | `true` | Only merchant goods the character can pay for now are in the sum. |
+| `farmPanel` | `true` | The card of a run on the screen. |
+| `farmSmall` | `false` | Its form of one line. |
+| `farmPlace` | `false` | `{ x, y }` from the middle of the screen, once the card was moved. `false` = the lower right corner. |
+| `farmLock` | `false` | The card cannot be dragged. |
+| `farmWorld` | `"both"` | What the game's world map shows: `"both"` (ore, herbs, merchants and the run), `"ore"`, `"herb"`, `"shop"` (merchants), `"run"` or `"off"`. The run shows with every choice but `"off"`. |
+| `farmDots` | `"run"` | What the minimap shows: `"run"`, `"ore"`, `"herb"`, `"both"` or `"off"`. |
+| `farmCan` | `true` | Only what the character's skill can gather, on the Map page and on the game's maps. |
+| `farmTip` | `true` | Price and own rate in the tooltip of a vein or plant. |
+| `farmSkip` | `true` | A run goes on by itself from a stop where the player stands and gathers nothing. |
+| `farmCrowded` | `true` | The card asks when far more stops are empty than usual. |
+| `farmAddons` | `true` | Places and merchants of GatherMate2, GatherLite and Questie are added to the addon's own while those are installed. Nothing of theirs is saved. |
+| `farmShare` | `false` | Tell other players which zone is farmed and what merchants have, and see theirs. A settings package never carries it. |
+
+## `farm`
+
+No migration was needed: the table is made on the first use, and an older version leaves it alone.
+
+| Field | Content |
+|---|---|
+| `run`, `visit` | The run under way and the visit to a dungeon: time, stops, loot. They end as an entry of `sessions`. A run has `way` when it follows a route of the player's own, `buy` for the merchants still ahead (`npc`, place, items, units, prices), `what = "shop"` when it has merchants alone, and `house` on the way to the auction house after them. |
+| `held` | Up to five runs set aside for another one, the last one first, in the form of `run`. |
+| `route` | The player's own route as text, up to 100 stops: `"map,stops:"` for each stretch in one zone, then the spot and the kind of each stop. |
+| `sessions` | The last 100 runs and visits, newest first: start, seconds, owner, house, zone, material, what was expected, repairs, stops, the route of its own if it had one (`way`), and the loot as text with the units sold and what they brought. |
+| `loot` | `loot[day]` = one line for each item, source and place, for 30 days of the player's own clock. The first letter is the source: `m` mined, `h` picked, `s` skinned, `e` enemies, `c` chest, `q` quest, `f` fished, `i` out of another item, `o` anything else. |
+| `rates` | `rates[map][material] = { secs, stops, found, got }`: what the player brings from a material in a zone. More than six hours fade. |
+| `places` | `places[map]` = `"spot id,found,empty;"` for each vein and plant the player found; a spot is two times two characters. |
+| `left` | `left[map]` = the spots left out of the loop. |
+| `names`, `objects` | Which material a vein or plant is, by its name in the client's language and by its number. |
+| `kinds`, `called` | Ore and herbs outside the bundled lists, learned from the game's item class, and the first number of each name, because a quality is a number of its own. |
+| `npcs`, `boxes` | Where merchants, mailboxes and auction houses the player used stand. |
+| `flights`, `speed` | Seconds of each flight taken, and each character's own speed on the ground. |
+| `told` | `told[scope][npc]` = what other players reported of a shelf in the last two days: item, units, time and how many players said it. No names. |
+
 ## `markets[scope]`
 
 | Field | Meaning |
@@ -410,6 +451,9 @@ The linked Sync feed with `estimates=2` uses `fr.<rate>.<hours>` at the start of
 hourly section after `//`. Both values are base 36. Divide the first by 10,000 for units per day
 and the second by 10 for hours watched. A rate of zero is a measurement. Missing observations
 leave the rate unknown. The addon estimates Sale chance for the requested batch and listing time.
+
+`farm` is a text of lines that begin with `FFM1`: places found by at least two players, usual busy hours of a zone and what merchants had in the last hours.
+`FarmShare.load` reads it at login.
 
 ## Compatibility
 

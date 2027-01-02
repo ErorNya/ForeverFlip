@@ -72,17 +72,23 @@ local function listed(id, link, unit, bundle, available)
     end
 end
 
--- What the shopping list wants from this merchant, then the profitable goods, best profit first.
+-- Units of the key bought for resale and not sold yet, those still on their way to the bags included.
+local function held(key)
+    local position = F.Engine.char().positions[key]
+    return (position and position.qty or 0) + underWay(key)
+end
+
+-- What the shopping list wants from this merchant, then the profitable goods, best profit first. What the run under
+-- way came here for is listed by the rule that sent the player: it may sell less often, or be there to disenchant.
 local function offers(now)
     now = now or F.Engine.clock()
-    local out = {}
+    local out, wanted = {}, F.FarmTrip.wanted()
     local budget = F.Deals.budget()
-    local positions = F.Engine.char().positions
     for i = 1, (GetMerchantNumItems and GetMerchantNumItems() or 0) do
         local name, price, quantity, available, purchasable, extended = merchantInfo(i)
         local link = GetMerchantItemLink and GetMerchantItemLink(i)
         local id = link and tonumber(link:match("item:(%d+)"))
-        -- A merchant with two of a herb cannot supply a run of crafts (V.learnLimited keeps him).
+        -- A merchant with two of a herb cannot supply a run of crafts (FarmStock.lua keeps his shelf).
         if id and not extended and (available or -1) < 0 and (price or 0) > 0 and (quantity or 0) > 0 then
             F.Crafting.rememberMerchantPrice(id, price / quantity)
         end
@@ -95,48 +101,62 @@ local function offers(now)
         if want then
             want.index, want.name, want.link = i, name, link
             want.unit, want.stack, want.profit = price / quantity, quantity, 0
+            want.id, want.left = id, available or -1
             out[#out + 1] = want
         elseif id and purchasable ~= false and not extended and (price or 0) > 0 and (quantity or 0) > 0 then
             local key, h = historyFor(id, link)
             local market = h and F.Market.usual(h)
-            if key and U.finite(market) then
+            local unit = price / quantity
+            local exit, each, perDay, day, dust
+            if wanted[id] then
+                local gain, quote, way, value = F.FarmStock.gain(id, unit)
+                if way == "disenchant" and gain > 0 then
+                    key = key or F.AH.keyFor(id, link) or U.key("item", id)
+                    exit, each, day, dust = quote.ask, gain, F.FarmStock.DUST, value
+                end
+            end
+            if not dust and key and U.finite(market) then
                 local item = U.parseKey(key)
                 local today = type(h.days) == "table" and h.days[#h.days]
                 local low = today and today.min
                 ---@diagnostic disable-next-line: param-type-mismatch
                 local reference = U.finite(low) and math.min(market, low) or market
                 reference = math.min(reference, F.Market.saleCap(h) or reference)
-                local exit = U.below(reference)
-                local unit = price / quantity
-                local each = M.unitNet(id, item.kind, key, exit) - unit
+                exit = U.below(reference)
+                each = M.unitNet(id, item.kind, key, exit) - unit
                 local d = F.Deals.saleability(key, h, exit, now)
                 -- As a resale on the auction house: the sales times the item's trust factor, and
                 -- at most one day of them held, the stock already held included. Offered without
                 -- it, every click (or visit) bought one more day of sales.
-                local perDay = d.known and d.perDay * F.Deals.trust(key, now) or 0
-                if each > 0 and perDay >= 0.5 then
-                    local held = (positions[key] and positions[key].qty or 0) + underWay(key)
-                    local qty = math.max(1, math.floor(perDay)) - held
-                    if (available or -1) >= 0 then
-                        qty = math.min(qty, available * quantity)
-                    end
-                    -- The merchant sells whole lots only, and one more would be over a day of sales.
-                    qty = math.floor(math.min(qty, math.floor(budget / unit)) / quantity) * quantity
-                    if qty >= 1 then
-                        out[#out + 1] = {
-                            index = i,
-                            key = key,
-                            name = name,
-                            link = link,
-                            unit = unit,
-                            stack = quantity,
-                            exit = exit,
-                            each = each,
-                            perDay = perDay,
-                            qty = qty,
-                            profit = math.floor(each * qty),
-                        }
-                    end
+                perDay = d.known and d.perDay * F.Deals.trust(key, now) or 0
+                if each > 0 and (perDay >= 0.5 or wanted[id] and d.known and d.perDay >= F.FarmStock.RARE) then
+                    day = math.max(1, math.floor(perDay))
+                end
+            end
+            if day then
+                local qty = day - held(key)
+                if (available or -1) >= 0 then
+                    qty = math.min(qty, available * quantity)
+                end
+                -- The merchant sells whole lots only, and one more would be over a day of sales.
+                qty = math.floor(math.min(qty, math.floor(budget / unit)) / quantity) * quantity
+                if qty >= 1 then
+                    out[#out + 1] = {
+                        index = i,
+                        id = id,
+                        left = available or -1,
+                        key = key,
+                        name = name,
+                        link = link,
+                        unit = unit,
+                        stack = quantity,
+                        exit = exit,
+                        each = each,
+                        perDay = perDay,
+                        dust = dust, -- what one is worth disenchanted, where that is the plan
+                        qty = qty,
+                        profit = math.floor(each * qty),
+                    }
                 end
             end
         end
@@ -152,8 +172,54 @@ local function offers(now)
     return out
 end
 
+-- The list last worked out, and what of it the window drew. The card of a run asks far more often than the window.
+local kept, drawn
+V.KEEP = 2 -- seconds, for a change nothing tells of
+
+local function work(now)
+    local out = F.Data.reading(offers, now)
+    local sign = {}
+    for i, o in ipairs(out) do
+        sign[i] = o.key .. "*" .. o.qty
+    end
+    kept = { list = out, at = F.Engine.uptime(), gold = F.Engine.wallet(), sign = table.concat(sign, " ") }
+    return out
+end
+
 function V.offers(now)
-    return F.Data.reading(offers, now)
+    local out = work(now)
+    drawn = kept.sign
+    return out
+end
+
+-- The same list for the card, so that it and the window never name different goods or sums. Goods the client loads
+-- late reach the card first: the window is asked to draw itself again then.
+function V.shown()
+    local age = kept and F.Engine.uptime() - kept.at
+    if not age or age < 0 or age >= V.KEEP or kept.gold ~= F.Engine.wallet() then
+        work()
+        if kept.sign ~= drawn then
+            drawn = kept.sign
+            F.Engine.merchantMoved()
+        end
+    end
+    return kept.list
+end
+
+-- His goods changed, or what the bags hold of them.
+function V.forget()
+    kept = nil
+end
+
+-- Why one of his goods is not on the list though he has it: "held" a day of sales, "poor", "gold" or "rare".
+function V.whyNot(id, offer)
+    local gain = F.FarmStock.gain(id, offer.unit)
+    if held(offer.key) > 0 then
+        return "held"
+    elseif not gain or gain <= 0 then
+        return "poor"
+    end
+    return offer.unit * offer.stack > F.Deals.budget() and "gold" or "rare"
 end
 
 -- The units of one stack of the item (1 for items that do not stack).
@@ -229,6 +295,7 @@ function V.settle(closing)
     if #V.pending == 0 then
         return -- every bag change in the game asks
     end
+    V.forget()
     local now, list = preciseNow(), V.pending
     V.pending = {}
     for _, t in ipairs(list) do
@@ -331,6 +398,7 @@ function V.buy(offer)
     send(offer.index, qty, stack, bundle)
     V.sending = nil
     V.settle()
+    F.FarmTrip.bought()
     return true, qty
 end
 
@@ -677,29 +745,51 @@ function V.watchBuyback(first)
     return booked
 end
 
--- Merchants with limited stock (Advisor -> Stock): an item a merchant sells only a few of at a
--- time, with the merchant, the zone, the price and how many were there, so a visit can be planned
--- when it pays on the auction house. F.db.limited[itemID] = { name, npc, zone, price, avail, at,
--- full, fullAt }: `full` the most seen at once and when (a restock).
-function V.learnLimited(now)
-    now = now or F.Engine.clock()
-    F.db.limited = type(F.db.limited) == "table" and F.db.limited or {}
-    local npc = F.Compat.npcName()
-    local zone = GetRealZoneText and GetRealZoneText() or nil
-    for i = 1, (GetMerchantNumItems and GetMerchantNumItems() or 0) do
-        local name, price, quantity, available, _, extended = merchantInfo(i)
-        local link = GetMerchantItemLink and GetMerchantItemLink(i)
-        local id = link and tonumber(link:match("item:(%d+)"))
-        if id and not extended and (available or -1) >= 0 and (price or 0) > 0 then
-            local e = F.db.limited[id] or {}
-            e.name, e.npc, e.zone = name or e.name, npc or e.npc, zone or e.zone
-            e.price, e.avail, e.at = price / math.max(1, quantity or 1), available, now
-            if not e.full or available >= e.full then
-                e.full, e.fullAt = available, now
+-- What the open merchant sells for money: { id, price (of one), avail (pieces, -1 without a limit) }, and whether that
+-- is all he has: not while a part of the window is still loading or hidden by its filter.
+function V.shelf()
+    local out, n = {}, F.Compat.merchantCount()
+    local whole = n > 0 and F.Compat.merchantShowsAll()
+    for i = 1, n do
+        local _, price, quantity, available, purchasable, extended = merchantInfo(i)
+        if not price then
+            whole = false
+        elseif not extended and purchasable ~= false and price > 0 then
+            local id = F.Compat.merchantItemID(i)
+            if id then
+                out[#out + 1] = { id = id, price = price / math.max(1, quantity or 1), avail = available or -1 }
+            else
+                whole = false
             end
-            F.db.limited[id] = e
         end
     end
+    return out, whole
+end
+
+-- One lot of an item of the open merchant: { key, unit, stack }. Otherwise nil and why: "out", "late" while the
+-- client has not loaded it, or "no" when the window does not show it.
+function V.lotOf(id)
+    for i = 1, F.Compat.merchantCount() do
+        local _, price, quantity, available, purchasable, extended = merchantInfo(i)
+        if
+            F.Compat.merchantItemID(i) == id
+            and purchasable ~= false
+            and not extended
+            and (price or 0) > 0
+            and (quantity or 0) > 0
+        then
+            local link = GetMerchantItemLink and GetMerchantItemLink(i)
+            if available == 0 then
+                return nil, "out"
+            elseif not link then
+                F.AH.requestItem(id)
+                return nil, "late"
+            end
+            local key = historyFor(id, link) or F.AH.keyFor(id, link) or U.key("item", id)
+            return { key = key, unit = price / quantity, stack = quantity }
+        end
+    end
+    return nil, select(2, V.shelf()) and "no" or "late"
 end
 
 -- Who sells the supplies of the professions, and where the player stood at their window.
@@ -713,8 +803,7 @@ function V.learnSellers(now)
     end
     for i = 1, (GetMerchantNumItems and GetMerchantNumItems() or 0) do
         local _, price, _, available, _, extended = merchantInfo(i)
-        local link = GetMerchantItemLink and GetMerchantItemLink(i)
-        local id = link and tonumber(link:match("item:(%d+)"))
+        local id = F.Compat.merchantItemID(i)
         if supply(id) and not extended and (available or -1) < 0 and (price or 0) > 0 then
             F.db.sellers = F.db.sellers or {}
             F.db.sellers[id] = F.db.sellers[id] or {}
@@ -733,8 +822,7 @@ function V.learnDiscount(now)
     local full, paid = 0, nil
     for i = 1, (GetMerchantNumItems and GetMerchantNumItems() or 0) do
         local _, price, quantity, _, _, extended = merchantInfo(i)
-        local link = GetMerchantItemLink and GetMerchantItemLink(i)
-        local id = link and tonumber(link:match("item:(%d+)"))
+        local id = F.Compat.merchantItemID(i)
         local listed = (id and F.Static.supplies[id] or 0) * math.max(1, quantity or 1)
         if listed > full and not extended and (price or 0) > 0 then
             full, paid = listed, price
@@ -746,36 +834,18 @@ function V.learnDiscount(now)
     end
 end
 
--- Where to buy `id` from a merchant: { name, map, x, y }. One the player visited before the built-in
--- list, which is of WoW Forever; of each, one on the player's own map first.
+-- Where to buy `id` from a merchant: { name, map, x, y }. One the player visited, on the same map or the last one,
+-- stands before the list of the Farm tab.
 function V.seller(id)
     local here = F.Compat.playerSpot()
     local best
-    local function offer(name, s)
-        local near = s.map == here
-        local bestNear = best and best.map == here
-        local newer = best and (s.at or 0) > (best.at or 0)
-        if not best or near and not bestNear or near == bestNear and (newer or not s.at and name < best.name) then
+    for name, s in pairs(F.db.sellers and F.db.sellers[id] or {}) do
+        local near, bestNear = s.map == here, best and best.map == here
+        if not best or near and not bestNear or near == bestNear and (s.at or 0) > (best.at or 0) then
             best = { name = name, map = s.map, x = s.x, y = s.y, at = s.at }
         end
     end
-    for name, s in pairs(F.db.sellers and F.db.sellers[id] or {}) do
-        offer(name, s)
-    end
-    if best or F.AH.isRetail() then
-        return best
-    end
-    local side = UnitFactionGroup and UnitFactionGroup("player")
-    for _, m in ipairs(F.Static.merchants) do
-        if m.side == side then
-            for _, sold in ipairs(m.items) do
-                if sold == id then
-                    offer(m.name, m)
-                end
-            end
-        end
-    end
-    return best
+    return best or F.FarmStock.nearest(id)
 end
 
 function V.learnBuyback(now)

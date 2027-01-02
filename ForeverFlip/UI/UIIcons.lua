@@ -153,6 +153,8 @@ ForeverFlip.UI.MARKS = {
     ["hammer"] = 40,
     ["time-buy"] = 41,
     ["time-sell"] = 42,
+    ["pickaxe"] = 43,
+    ["map"] = 44,
 }
 local markSizes = {
     { 12, 19, 51 },

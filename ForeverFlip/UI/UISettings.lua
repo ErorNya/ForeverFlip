@@ -45,6 +45,10 @@ local sectionIcons = {
     Professions = "book-open",
     ["Kinds of items"] = "filter",
     ["Scan sharing"] = "upload",
+    ["Run card"] = "pickaxe",
+    ["While you gather"] = "bell",
+    ["Dots on the game's maps"] = "eye",
+    ["Farm sharing"] = "upload",
     ["Send my price history"] = "download",
     ["Sync status"] = "database",
     ["Chat tab"] = "chat",
@@ -810,6 +814,7 @@ function UI.createSettings(p)
     UI.createDisplaySettings(pages.display)
     UI.createDeveloperSettings(pages.developer)
     pages.tooltips.build = UI.createTooltipSettings
+    pages.farm.build = UI.createFarmSettings
     pages.keys.build = UI.createKeySettings
     pages.data.build = UI.createDataSettings
     UI.loadSettings()
@@ -1130,6 +1135,7 @@ local function choice(p, c, key, label, about, hintText)
     hintText = hintText or about or nil
     local box = cardCheck(c, label, hintText and Form.body(key, hintText), UI.optionChecked(key), function(b)
         UI.optionSet(key, b:GetChecked() and true or false)
+        b:SetChecked(UI.optionChecked(key))
         UI.refresh()
     end, about)
     box.label:SetText(box.label:GetText() .. Form.exclusive(key))
@@ -1703,6 +1709,8 @@ UI.BINDINGS = {
     { "FOREVERFLIP_CANCEL", "Cancel the next undercut auction" },
     { "FOREVERFLIP_SCAN", "Full scan" },
     { "FOREVERFLIP_KEEP", "Allow or forbid selling and posting", UI.common.KEEP_TIP },
+    { "FOREVERFLIP_FARM_SKIP", "Farm run: skip the stop" },
+    { "FOREVERFLIP_FARM_CARD", "Farm run: show or hide its card" },
 }
 local MODIFIER_KEYS = {
     LSHIFT = true,
@@ -2429,6 +2437,45 @@ function UI.createDisplaySettings(p)
         "Let the window tuck partly offscreen like TSM. Right-click its header to restore it."
     )
     UI.syncAppearance = sync
+    p:SetScript("OnShow", sync)
+end
+
+-- Farm --------------------------------------------------------------------------------------
+-- The card of a run, the dots on the game's own maps, and what other players are told.
+function UI.createFarmSettings(p)
+    local dots, world
+    local function sync()
+        syncChecks(p)
+        world.sync()
+        dots.sync()
+    end
+    local run = block(p, "Run card", 1)
+    choices(p, run, "farmPanel", "farmSmall", "farmLock")
+    run.row("Position", "Back to the lower right corner").put(rowButton(run, "Reset", UI.common.farmRun.home))
+    choices(p, block(p, "While you gather", 1), "farmSkip", "farmCrowded", "farmTip")
+    local maps = block(p, "Dots on the game's maps", 2)
+    world = choiceRow(
+        maps,
+        "World map",
+        "Dots in the zone",
+        UI.common.farmMap.WORLD_CHOICES,
+        nil,
+        UI.common.farmMap.chooseWorld,
+        UI.common.farmMap.worldMode
+    )
+    dots = choiceRow(
+        maps,
+        "Minimap",
+        "Dots around you",
+        UI.common.farmMap.CHOICES,
+        nil,
+        UI.common.farmMap.choose,
+        UI.common.farmMap.mode
+    )
+    choices(p, maps, "farmCan")
+    choices(p, block(p, "Other addons", 2), "farmAddons")
+    choices(p, block(p, "Farm sharing", 2), "farmShare")
+    UI.syncFarm = sync
     p:SetScript("OnShow", sync)
 end
 

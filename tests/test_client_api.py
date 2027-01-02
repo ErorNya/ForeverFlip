@@ -29,8 +29,9 @@ UNDOCUMENTED = {
 # Capitals in Modules/AH.lua that are its own constants, not the game's functions.
 OWN = {'C_AuctionHouse.FOREIGN_WAIT', 'C_AuctionHouse.STUCK'}
 # Methods of other addons' objects, of Blizzard's Lua objects and of the bundled libraries.
-OTHER = set('''AddMessage Cancel Clear CreateBackdrop CreateFromBagAndSlot CreateTab FrameHidden FrameShown
-    GetBagAndSlot GetBagID GetButton GetEditBox GetFrames GetItem HandleScrollBar NewDataObject RegisterCallback
+OTHER = set('''AddMessage Cancel Clear CreateBackdrop CreateCheckbox CreateDivider CreateFromBagAndSlot CreateRadio
+    CreateTab CreateTitle DecodeLoc FrameHidden FrameShown GetBagAndSlot GetBagID GetButton GetEditBox GetFrames GetItem
+    GetNodesForMap GetNodesForZone HandleScrollBar NewDataObject RegisterCallback
     SetBackdrop SetBackdropColor StripTextures'''.split())
 # The addon writes these globals on purpose: saved data, the API, slash commands, the minimap menu.
 WRITES = re.compile(r'ForeverFlip(Data|Raw|API|_OnCompartment\w+)?|SLASH_FOREVERFLIP\d|BINDING_\w+')

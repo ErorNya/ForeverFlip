@@ -1,7 +1,7 @@
 """The Advisor and the changes that came with it: the whole-deal vendor minimum, the gap rule of a
 market reset, the long price, turnover, the stock review, prices that learn from sell-through,
 posting groups, rivals named by price checks, the sniper's catch, the community's sales, the
-bids' chance to hold, the warehouse, limited merchants, the craft queue, the houses, the login
+bids' chance to hold, the warehouse, the craft queue, the houses, the login
 report and the pages that show all of it."""
 
 import unittest
@@ -141,6 +141,7 @@ class StockReviewTests(unittest.TestCase):
     def test_a_merchant_paying_more_wins(self):
         run(ADVISOR + '''
         selling('c:10', 90, 2)
+        T.prices['c:10'] = { rows = { { unit = 90, qty = 50 } }, at = now }
         F.Data.addPosition(c, 'c:10', 'Linen Cloth', 5, 300, 'flip', 95, now)
         assert(A.positions()[1].verdict == 'vendor', 'the vendor pays 1s, the market 90c')''')
 
@@ -248,17 +249,6 @@ class WarehouseTests(unittest.TestCase):
         assert(A.warehouse()[1].total == 28, 'a hardcore realm: owners carry no (HC)')''')
 
 
-class LimitedMerchantTests(unittest.TestCase):
-    def test_a_merchant_selling_a_few_at_a_time_is_remembered(self):
-        run(ADVISOR + '''
-        selling(F.AH.keyFor(30) or 'i:30', 50000, 1)
-        merchantItems = { { id = 30, price = 10000, available = 2 }, { id = 10, price = 10 } }
-        F.Merchant.learnLimited(now)
-        assert(F.db.limited[30] and F.db.limited[30].full == 2 and not F.db.limited[10], 'only limited items')
-        local l = A.limited()[1]
-        assert(l.id == 30 and l.each > 0 and l.visit == l.each * 2)''')
-
-
 class CraftQueueTests(unittest.TestCase):
     def test_the_removed_craft_queue_leaves_no_saved_queue_and_no_plan_row(self):
         run(ADVISOR + '''
@@ -346,27 +336,14 @@ class PageTests(unittest.TestCase):
         end
         assert(seen, 'its row is in view')''')
 
-    def test_gathering_and_warehouse_filters_keep_the_active_choice_visible(self):
+    def test_gathering_moved_to_the_farm_tab(self):
         run(ADVISOR + """
         local UI = F.UI
-        local kind
-        local function check(active, value, caption)
-            assert(kind:IsVisible() and kind.caption:GetText() == active, kind.caption:GetText())
-            kind.pick(value)
-            assert(kind:IsVisible() and kind.caption:GetText() == caption, kind.caption:GetText())
+        UI.show('advisor:gather')
+        assert(UI.section == 'farm' and UI.farmView == 'gather', tostring(UI.section))
+        for _, group in ipairs(UI.GROUPS or {}) do
+            for _, page in ipairs(group.pages) do assert(page[1] ~= 'advisor:gather') end
         end
-        UI.show('advisor:gather')
-        kind = UI.advisorKind
-        check('Mining', 'skinning', 'Skinning')
-        assert(UI.advisorGather == 'skinning')
-        UI.show('advisor:stock')
-        check('Characters', 'merchants', 'Merchants')
-        assert(UI.advisorStock == 'merchants')
-        UI.show('advisor:gather')
-        check('Skinning', 'cloth', 'Cloth')
-        assert(UI.advisorGather == 'cloth')
-        UI.show('advisor:houses')
-        assert(not kind:IsShown(), 'nothing to choose on the other views')
         """)
 
     def test_every_advisor_view_draws(self):
@@ -374,7 +351,7 @@ class PageTests(unittest.TestCase):
         local UI = F.UI
         F.Data.addPosition(c, 'c:10', 'Linen Cloth', 5, 300, 'flip', 95, now)
         F.db.rivals = { [F.Engine.scope()] = { Bob = { under = 6, cheapest = 6, items = { ['c:10'] = true }, at = now } } }
-        for _, view in ipairs({ 'plan', 'positions', 'gather', 'houses', 'rivals', 'stock' }) do
+        for _, view in ipairs({ 'plan', 'positions', 'houses', 'rivals', 'stock' }) do
             UI.show('advisor:' .. view)
             assert(UI.section == 'advisor' and UI.advisorView == view, view)
             UI.refresh()
@@ -383,7 +360,6 @@ class PageTests(unittest.TestCase):
         assert(UI.advisorTables.positions.rows[1]:IsShown(), 'the stock is listed')
         UI.show('advisor:rivals'); UI.refresh()
         assert(UI.advisorTables.rivals.rows[1].name:GetText() == 'Bob')
-        UI.advisorStock = 'merchants'; UI.show('advisor:stock'); UI.refresh()
         UI.show('advisor:plan'); UI.refresh()
         assert(not UI.advisorButtons.adaptive and not UI.advisorButtons.sniper and not UI.advisorReset,
             'the Plan has no sniper, learning prices or reset buttons')

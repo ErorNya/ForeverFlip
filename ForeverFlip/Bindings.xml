@@ -17,4 +17,10 @@
     <Binding name="FOREVERFLIP_KEEP" category="ADDONS">
         ForeverFlip.Engine.keyKeep()
     </Binding>
+    <Binding name="FOREVERFLIP_FARM_SKIP" category="ADDONS">
+        ForeverFlip.Engine.keyFarmSkip()
+    </Binding>
+    <Binding name="FOREVERFLIP_FARM_CARD" category="ADDONS">
+        ForeverFlip.Engine.keyFarmCard()
+    </Binding>
 </Bindings>

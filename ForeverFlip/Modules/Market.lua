@@ -3459,7 +3459,7 @@ function M.chainRoutes(r)
     r = r or {}
     local routes = {}
     local function add(route, value, extra)
-        if U.finite(value) and value > 0 then
+        if U.finite(value) and (value > 0 or route == r.way) then
             local x = { route = route, value = math.floor(value + 0.5) }
             for k, v in pairs(extra or {}) do
                 x[k] = v
@@ -3467,6 +3467,8 @@ function M.chainRoutes(r)
             routes[#routes + 1] = x
         end
     end
+    -- `way`: how Selling sells the item. That route is listed even when lost deposits take all of it, or the tooltip
+    -- has only another one to name.
     -- The auction house is ranked by what it brings on average (M.expectedProfit; its net already
     -- counts the deposits), shown at its net. A vendor goes first unless that is M.ROUTE_GAIN better,
     -- as in M.routeVerdict, so the tooltip and My items send an item the same way. Below

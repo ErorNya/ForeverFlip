@@ -64,6 +64,14 @@ if (!atlasOnly) {
     writeFileSync(join(MEDIA, "Logo-winter.tga"), tga(image.width, image.height, image.pixels));
     const flake = new Resvg(readFileSync(join(HERE, "snowflake.svg"), "utf8"), {fitTo: {mode: "width", value: 64}}).render();
     writeFileSync(join(MEDIA, "Snowflake.tga"), tga(flake.width, flake.height, flake.pixels));
+    // The arrow of the run panel turns, so it has a file of its own: on a sheet a turned corner would
+    // show the icon beside it.
+    const arrow = new Resvg(readFileSync(join(HERE, "arrow.svg"), "utf8"), {fitTo: {mode: "width", value: 64}}).render();
+    writeFileSync(join(MEDIA, "Codex-arrow.tga"), tga(arrow.width, arrow.height, arrow.pixels));
+    // The marks of the Map page (UI/UIFarmMap.lua). The game multiplies a picture by a colour, so white takes the
+    // colour of ore, herbs or merchants and the dark rim stays dark on every map.
+    const places = new Resvg(readFileSync(join(HERE, "mapmarks.svg"), "utf8"), {fitTo: {mode: "width", value: 128}}).render();
+    writeFileSync(join(MEDIA, "Codex-mapmarks.tga"), tga(places.width, places.height, places.pixels));
 }
 if (process.argv.includes("--brand-only")) process.exit(0);
 

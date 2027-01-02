@@ -124,8 +124,15 @@ local function mailName(key, saved)
     return string.lower(item and item.kind ~= "gear" and U.itemInfo(item.id) or saved or "")
 end
 
+-- Units of an item the player paid for and still has: they count as sold before those he farmed.
+function T.paidUnits(c, key)
+    local p = c.positions[key]
+    return p and p.qty or 0
+end
+
 -- A sale known from its invoice; `late`: booked long after it (F.Data.log).
 local function bookSold(c, key, name, qty, amount, at, listing, late)
+    F.Farm.onSale(key, qty, amount, T.paidUnits(c, key))
     local cost = F.Data.sale(c, key, name, qty, amount, at)
     F.Data.log(c, {
         at = at,
@@ -207,6 +214,7 @@ function bookInvoice(c, item, count, net, at, unit)
         bookSold(c, key, inv.item, qty, amount, at, listing)
         F.Engine.notify("sold")
     end
+    F.Farm.onNamedSale(inv.item, remaining, net * remaining / inv.count) -- posted outside Forever Flip
     F.Engine.changed()
 end
 
@@ -427,6 +435,7 @@ function T.onVendorSale(key, qty, each, sold)
     end
     local c = char()
     local p = c.positions[key]
+    F.Farm.onSale(key, qty, each * qty, T.paidUnits(c, key))
     if not p or p.qty <= 0 then
         return false
     end

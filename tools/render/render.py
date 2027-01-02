@@ -379,6 +379,9 @@ class Painter:
         if get(r, "kind") == "FontString":
             self.draw_text(r, a)
             return
+        if get(r, "kind") == "Line":
+            self.draw_stroke(r, a)
+            return
         box = self.box(r)
         rotation = get(r, "rotation")
         x0, y0, x1, y1 = (int(round(v)) for v in box)
@@ -448,6 +451,29 @@ class Painter:
         if a < 1:
             piece.putalpha(piece.getchannel(3).point(lambda p: int(p * a)))
         self.img.alpha_composite(piece, (max(x0, 0), max(y0, 0))) if x0 >= 0 and y0 >= 0 else self.img.paste(piece, (x0, y0), piece)
+
+    def draw_stroke(self, r, alpha):
+        """A Line of the game: a stroke between two places, each counted from a point of a frame."""
+        ends = []
+        for name in ("from", "to"):
+            p = get(r, name)
+            x0, y0, x1, y1 = self.box(p["rel"])
+            h, v = split(p["point"])
+            ends.append((
+                {"LEFT": x0, "RIGHT": x1, "CENTER": (x0 + x1) / 2}[h] + (p["x"] or 0) * self.z,
+                {"TOP": y0, "BOTTOM": y1, "CENTER": (y0 + y1) / 2}[v] - (p["y"] or 0) * self.z,
+            ))
+        colour, n = get(r, "color"), 4
+        left, top = (max(0, math.floor(min(e[i] for e in ends)) - 4) for i in (0, 1))
+        w, h = (math.ceil(max(e[i] for e in ends)) + 4 - (left, top)[i] for i in (0, 1))
+        mask = Image.new("L", (w * n, h * n))
+        ImageDraw.Draw(mask).line(
+            [((x - left) * n, (y - top) * n) for x, y in ends], fill=int(255 * alpha * colour[4]),
+            width=max(1, round((get(r, "thick") or 1) * self.z * n)),
+        )
+        piece = Image.new("RGBA", (w, h), tuple(int(round(colour[i] * 255)) for i in (1, 2, 3)) + (0,))
+        piece.putalpha(mask.resize((w, h), Image.Resampling.BOX))
+        self.img.alpha_composite(piece, (left, top))
 
     def wrap(self, w, txt):
         """The lines the game shows for a font string with a width: broken at spaces to fit, as many as
@@ -534,8 +560,12 @@ class Painter:
             elif p.startswith("|T"):
                 rule = re.search(r"Codex-tooltip-rule:2:(\d+)\|t", p)
                 icon = re.search(r"Codex-(?:icons|marks):(\d+):\d+:0:(-?\d+):512:512:(\d+):(\d+):(\d+):(\d+):(\d+):(\d+):(\d+)\|t$", p)
+                mark = re.search(r"Codex-mapmarks:(\d+):\d+:0:0:\d+:\d+:(\d+):(\d+):(\d+):(\d+):(\d+):(\d+):(\d+)\|t$", p)
                 if rule:
                     runs.append(("rule", int(rule[1])))
+                elif mark:
+                    side, *cell = (int(v) for v in mark.groups())
+                    runs.append(("icon", (side, 0, *cell, "mapmarks")))
                 elif icon:
                     runs.append(("icon", tuple(int(v) for v in icon.groups()) + ("marks" if "Codex-marks" in p else "icons",)))
                 else:

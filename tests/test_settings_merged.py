@@ -128,7 +128,7 @@ class MergedSettingsTests(unittest.TestCase):
 
     def test_all_settings_are_reachable_without_a_scrollbar(self):
         run(BASE + r'''local settings = UI.categories[#UI.categories]
-        local pages = {'presets', 'general', 'checks', 'safety', 'scan', 'messages', 'display', 'tooltips', 'keys', 'data'}
+        local pages = {'presets', 'general', 'checks', 'safety', 'scan', 'messages', 'display', 'tooltips', 'farm', 'keys', 'data'}
         assert(settings.group.label == 'Settings')
         assert(#settings.subs == #pages and not UI.settingScrolls and not UI.advancedSettings)
         UI.show('settings:display')

@@ -158,7 +158,7 @@ local function sniperLine()
         return L("Sniper off")
     end
     local why = F.Sniper.paused()
-    return why and L(why) or F.Sniper.active() and L("Sniper running") or L("Sniper on")
+    return why and L(why) or F.Sniper.active() and F.AH.isOpen() and L("Sniper running") or L("Sniper on")
 end
 
 function UI.common.paintScanCard()
@@ -176,7 +176,8 @@ function UI.common.paintScanCard()
     set(card.figures[3], string.format(L("%d of %d"), checked or 0, (all or 0) - (info or 0)))
     set(card.figures[4], grouped(ready))
     set(card.sniper, sniperLine())
-    local tint = F.db.settings.sniper and (F.Sniper.paused() and C.amber or C.green) or C.muted
+    local watching = F.db.settings.sniper and F.AH.isOpen()
+    local tint = watching and (F.Sniper.paused() and C.amber or C.green) or C.muted
     UI.sniperDot:SetVertexColor(tint[1], tint[2], tint[3])
 end
 

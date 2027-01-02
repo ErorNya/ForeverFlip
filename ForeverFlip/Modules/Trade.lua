@@ -2733,6 +2733,13 @@ function T.boughtWay(key, routes, q)
         end
         return nil
     end
+    local item = U.parseKey(key)
+    if way == "auction" and item and F.Season.resaleOver(item.id, clock()) then
+        if routes then
+            routes.seasonOver = true
+        end
+        return nil
+    end
     if way == "vendor" and q and U.finite(q.vendor) and q.vendor * p.qty < p.cost - (p.lost or 0) then
         -- The units cost more than a merchant pays. Deposits lost since are gone either way and do not count.
         return nil
@@ -2812,6 +2819,13 @@ local function workWay(key, id, count, slice, loose)
     end
     if name ~= "vendor" and name ~= "auction" then
         return name, value, q, routes, false
+    end
+    if name == "auction" and routes.seasonOver and routes.vendor then
+        -- The player's minimum can ask more than the last buyers pay, and nobody comes after them.
+        local chance = T.waySaleChance("auction", key, id, q.post, n, nil, slice)
+        if chance and chance < M.SALE_UNLIKELY then
+            return "vendor", q.vendor, q, routes, false
+        end
     end
     if routes.both then
         if not verdict or verdict.way == "undecided" then
