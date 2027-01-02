@@ -49,6 +49,11 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
   uses the same prices for both. An item that nobody has been seen buying still needs a full scan.
 - **The sniper checks its finds before your first full scan.** On an auction house without a saved scan they waited in line and never reached the list.
 - **A find the sniper had no time to check is looked at again on your next visit.** It was passed over for up to two minutes after you came back.
+- **A full scan of a large auction house can be shared again.** Every Send button answered "The scan is too large to share: receivers take at most 5000 parts",
+  and nothing you could do made the scan smaller. Your scan carries the prices of the last 7 days, so a house of 50,000 to 60,000 items passed the limit after a week of scans. It
+  now goes in the short form that Forever Flip 0x38 and newer read, and only the sender needs this update. A house of 52,000 items is about 2,430 messages: 40 minutes to a
+  guild, a group or the realm channel, and 16 to one player. Players with 0x37 or older cannot receive a house this large. When nobody takes the scan, the message now
+  says whether they declined it or nobody answered.
 - **Analytics names everything you sold in the last 30 days.** Earned by item, My results and the hours of When things sell were read from the journal, which keeps
   500 entries, and posts alone can fill it in a busy week. A sale that leaves the journal now keeps its item, units, money and hour for 30 days. Sales that left
   it before this version cannot be brought back, so a day from before can still have a bar and no items.

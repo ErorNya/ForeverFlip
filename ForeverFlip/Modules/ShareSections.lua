@@ -12,7 +12,7 @@ local S = F.Share
 
 S.SECTIONS = 5
 S.SECTION = 20000 -- bytes of a section before it is packed: about 1,000 items
-S.MOST_SECTIONS = 240 -- as much as the longest FF4 text (S.PACKED_TEXT)
+S.MOST_SECTIONS = 240 -- a receiver takes no more: about 150,000 items with a week of days
 S.PART = 241 -- packed bytes in a message, after the 14 characters that say which ones they are
 
 local KIND, ID, VARIANT, USUAL, LOW, UNITS, DAYS, DAY_USUAL, DAY_LOW, DAY_UNITS, DAY_SOLD =
@@ -160,8 +160,11 @@ function S.sectionsSome(job, done)
                 if job.open[rank] and not closeSection(job, rank) then
                     return false
                 end
+                -- Past the most a receiver takes, the gear that hardly sells stays out: it comes last.
                 for _, section in ipairs(list) do
-                    out[#out + 1] = section
+                    if #out < S.MOST_SECTIONS then
+                        out[#out + 1] = section
+                    end
                 end
             end
             return out

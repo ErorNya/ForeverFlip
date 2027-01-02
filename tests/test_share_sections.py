@@ -262,6 +262,55 @@ class WhoGetsWhatTests(unittest.TestCase):
         self.assertEqual(realm.copies('Ann'), ['sections', 'text'])
 
 
+class LargeHouseTests(unittest.TestCase):
+    """A scan no text can carry: past S.PACKED_TEXT, or more than S.MAX_PARTS packed."""
+
+    LIMITS = {'longer than a packed text': 'Sh.MAX_PARTS, Sh.PACKED_TEXT = 20, 10000 ',
+              'too many parts packed': 'Sh.MAX_PARTS = 5 '}
+    CHANNEL = 'F.db.settings.shareChannel = true '
+
+    def test_it_reaches_everyone_who_reads_sections(self):
+        for name, limit in self.LIMITS.items():
+            for send in ('"GUILD"', '"PARTY"', '"WHISPER", "Bob"', '"CHANNEL"'):
+                with self.subTest(name, send=send):
+                    realm = Realm()
+                    ann = realm.join('Ann', 'house(60) ' + limit + self.CHANNEL)
+                    self.assertGreater(ann.eval(b'#ForeverFlip.Share.encode(ForeverFlip.Share.snapshot())'), 10000)
+                    bob = realm.join('Bob', 'knows(60) ' + self.CHANNEL)
+                    realm.join('Old', 'knows(60) ' + self.CHANNEL, packs=False)
+                    ann.execute(f'assert(ForeverFlip.Share.send({send}))'.encode())
+                    realm.run(400, ('Bob', '#ForeverFlip.Share.received == 1'))
+                    realm.run(20, ('Ann', 'not ForeverFlip.Share.busy()'))
+                    self.assertEqual(realm.copies('Ann'), ['sections'])
+                    self.assertEqual(bob.eval(b'got()')[0], 240)
+                    self.assertEqual(ann.eval(b'ForeverFlip.Engine.message'), b'share_sent')
+
+    def test_the_message_says_why_nothing_was_sent(self):
+        for name, limit in self.LIMITS.items():
+            for bob, packs, message in (('F.db.settings.shareReceive = false', True, b'share_declined'),
+                                        ('', False, b'share_no_answer')):
+                for send in ('"GUILD"', '"WHISPER", "Bob"'):
+                    with self.subTest(name, message=message, send=send):
+                        realm = Realm()
+                        ann = realm.join('Ann', 'house(60) ' + limit)
+                        realm.join('Bob', bob, packs=packs)
+                        ann.execute(f'assert(ForeverFlip.Share.send({send}))'.encode())
+                        realm.run(30, ('Ann', 'not ForeverFlip.Share.busy()'))
+                        self.assertEqual(realm.copies('Ann'), [])
+                        self.assertEqual(ann.eval(b'ForeverFlip.Engine.message'), message)
+
+    def test_gear_past_the_most_sections_a_receiver_takes_stays_out(self):
+        realm = Realm()
+        few = 'Sh.MOST_SECTIONS = 5 '
+        ann = realm.join('Ann', 'house(60) Sh.SECTION, Sh.MAX_PARTS = 1000, 5 ' + few)
+        bob = realm.join('Bob', 'knows(60) ' + few)
+        ann.execute(b'assert(ForeverFlip.Share.send("GUILD"))')
+        realm.run(400, ('Bob', '#ForeverFlip.Share.received == 1'))
+        items, gear = bob.eval(b'got()')
+        self.assertEqual(items - gear, 60, 'every commodity is among them')
+        self.assertTrue(0 < gear < 180, gear)
+
+
 class HistoryTests(unittest.TestCase):
     def test_both_sides_keep_what_was_shared_and_how_many_asked(self):
         channel = 'F.db.settings.shareChannel = true '

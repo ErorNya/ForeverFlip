@@ -668,6 +668,7 @@ local MESSAGES = {
     share_queued = "Sending the scan...",
     share_sent = "Scan sent.",
     share_declined = "Not sent: the scan is already there, or shared scans are not accepted.",
+    share_no_answer = "Not sent: nobody answered. A scan this large needs Forever Flip 0x38 or newer on the other side.",
     share_no_player = "No player with that name is online. In WoW Forever write the surname too.",
     share_writing = "Writing the scan as text. It opens when it is ready.",
     share_reading = "Reading the shared scan. A message says when its prices are in.",

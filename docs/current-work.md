@@ -60,6 +60,13 @@ Four reports two players made on Discord on 31 December. The maintainer asked to
   it for 30 days, one line of text a day (`Data.eachPastSale`). In the simulated client 4,031 sales in 30 days took 114 KB, and the period was worked out in 0.6 ms
   instead of 0.3 to 0.4, after 4 ms the first time. Days from before the update stay without items.
 
+- A player could not share their scan (T359, Discord, 2 January 2027): "The scan is too large to share: receivers take at most 5000 parts". `Share.build` stopped
+  at 4.8 million characters, the limit of a packed text, before it wrote the sections, which have no such limit. Sections are now written for a house of any size. The
+  same message also came on a smaller house when nobody took the scan: the maintainer's own of 52,414 items needs 7,054 parts packed, so it has no text to fall back on. It now
+  says that the scan was declined or that nobody answered. 0x37 and older cannot be sent such a house. Checked with simulated clients and the maintainer's saved
+  house. The longest frame while a made-up house of 60,000 items is written was 12.6 ms there, and 10 ms for 44,000. Not checked in the game. T273 to T358 are taken by
+  the branch `ff-farm`.
+
 ### From the study of nine auction videos
 
 The maintainer approved the plan of 31 December (`docs/plans/ff-videos-plan-2026-12-31.md` in the workspace, outside this repository), and it was built the same day on the
