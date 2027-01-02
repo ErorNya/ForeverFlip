@@ -78,7 +78,8 @@ The maintainer gave the word to build the whole plan on 31 December, without Gat
   Analytics, Overview counts it (`bagValue`), loot included.
 - Farm was measured and made cheaper on 1 January, after the maintainer asked for it: `docs/audits/optimization-audit-2027-01-01.md` in the workspace has the figures, all offline, and what was left out.
   The dots remember what their textures have, so whoever changes a dot goes through `draw.dot`. Maps, ways and loops came out the same as before (T363).
-- This build, with the zoom, the merchants on the map on M and the measured Farm, has been in WoW Forever since 1 January, 23:59, for the maintainer to check (T360 to T363 and T367). Retail keeps its older build.
+- This build, with the zoom, the merchants on the map on M and the measured Farm, has been in WoW Forever since 1 January, 23:59, and in Retail since 2 January, for the maintainer to check (T360 to T363 and T367).
+  Since 2 January both games also have the speed changes of `main` and its fix of Undercuts (T364 to T366).
 - On 1 January the maintainer asked that the arrow does not lead into a wall, that it names the foot of a climb and the mouth of a cave, and that the map draws the way. `tools/walk` works out from the client's own
   files where one can walk. Rebuild after a map change, in this order: `python tools/walk/seeds.py <sources> <cache>` (the sources folder of `make_places.py`), `node tools/walk/ground.mjs <game> wowf <cache>`,
   `node tools/walk/walk.mjs <cache>`, `node tools/walk/pack.mjs <cache> <game> wowf`, `stylua ForeverFlip/Data`, about a minute in all. Of the creatures of 2006, 94% in the Eastern Kingdoms and 93% in Kalimdor stand within 2 yards of a
