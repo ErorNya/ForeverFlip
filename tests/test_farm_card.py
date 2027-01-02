@@ -336,9 +336,9 @@ class VisitTests(unittest.TestCase):
 
     def test_the_window_lists_what_the_run_came_for(self):
         card(VISIT + '''
-        good(5772,'Pattern: Red Woolen Bag',9000,0.2) good(6270,'Pattern: Blue Linen Vest',9000,0.2)
+        good(5772,'Pattern: Red Woolen Bag',800,0.2) good(6270,'Pattern: Blue Linen Vest',800,0.2)
         local goods={{id=6270,price=400,available=1},{id=5772,price=400,available=1}}
-        visit(66,goods) assert(#F.Merchant.offers()==0,'sold once in five days')
+        visit(66,goods) assert(#F.Merchant.offers()==0,'three silver once in five days')
         fire('MERCHANT_CLOSED') P.toMerchant({npc=66,name='Tharynn Bouden',map=1429,x=0.4,y=0.6,items={5772},qty={1},gain=8000})
         visit(66,goods) local list=F.Merchant.offers() assert(#list==1 and list[1].name=='Pattern: Red Woolen Bag' and list[1].qty==1)
         assert(said():find('Pattern: Red Woolen Bag',1,true)==1 and UI.merchantView.rows[1].buy:GetText()=='Buy 1')
@@ -362,7 +362,7 @@ class VisitTests(unittest.TestCase):
             good(3592,'Padded Bracers',400,2)
             F.Disenchant.canDisenchant=function() return true end F.Disenchant.value=function(id) return id==3592 and 5000 or nil end
             F.AH.kindOf=function() return 'gear' end P.forgetQuotes()
-            local quote=P.quoteID P.quoteID=function(...) local q=quote(...) q.kind='gear' return q end
+            local quote=P.quote P.quote=function(...) local q=quote(...) q.kind='gear' return q end
             P.toMerchant({npc=66,name='Tharynn Bouden',map=1429,x=0.4,y=0.6,items={3592},qty={5},gain=15000})
             visit(66,{{id=3592,price=1894}})
             local o=F.Merchant.offers()[1] assert(o and o.dust==5000 and o.each==3106 and o.qty==5)

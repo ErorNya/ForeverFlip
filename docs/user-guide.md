@@ -1154,7 +1154,7 @@ A merchant is a run too. **Start run** on **Vendors** points the arrow at him, a
 merchant first, then the farming. **Add to run** puts him on the run you are on, and several merchants come nearest first. Buying still needs your own click at his window.
 There the card goes through **Buy here, sell on the auction house** of the merchant window from the top: the same goods, quantities and sums, and beside his name what all of them bring for the gold you
 have. **Buy** or **Skip** leads to the next one, and what you buy in the window leaves the card too. On the way the card says **maybe**, because it knows only the list and your last visit. The
-window also lists what the run came for when it sells less than once in two days or is there to disenchant.
+window also lists what the run came for when it brings less by now than it did at the start.
 
 The loop goes through as many places as your time allows, because a vein comes back somewhere else in the zone. **Leave out** takes a stop you cannot reach off the loop.
 The light lines between its stops are straight and only show the order.
@@ -1190,12 +1190,17 @@ The **mouse wheel** zooms in at the pointer, up to almost five times, and out ag
 apart. Another zone opens whole.
 
 - **Only what I can gather** leaves out the places your Mining or Herbalism is not enough for, and the count says how many that is. Turned off, they show faint.
-- **Merchants** stand on the map as squares with a bag, those of your side only. Gold means that something there pays now, by the same figures as the Vendors page, and grey that nothing
-  does. Point at one for his goods, what they cost and what they bring. A click on a golden one opens him, and **Start run** leads you there. **Places** under the map has **All**, **Ore**,
+- **Merchants** stand on the map as squares with a bag, those of your side only. A large golden bag has goods that bring 5 silver or more in all, 10 gold on Retail, or something from your shopping
+  list. A small golden one brings less, and a grey one has nothing for you now. Point at one for his goods, what they cost and what they bring. It is the list his window shows under **Buy here, sell on
+  the auction house**, by the same rule: a good counts when it brings a profit and sells at least once in two days, or once in ten days when one piece brings 5 silver or more. What you already hold, your gold
+  and the lots he sells in count in both. Several merchants with the same good are all golden, while the Vendors page names the best one.
+  When his window does list more than the map, he has something no list knew of, because Blizzard adds goods and nobody had told of it yet. The map keeps everything you saw in a window, also what does not pay yet.
+  Until you have opened a merchant once, his card says **Nothing known here pays now** instead of **Nothing here pays now**.
+  A click on a golden bag opens him, and **Start run** leads you there. **Places** under the map has **All**, **Ore**,
   **Herbs** and **Merchants**; with the last one the list beside the map names those who pay. In a city the page opens on its merchants.
 - **Build route** lays a route through the whole zone on the map, by what **Places** is set to: **Ore** or **Herbs** alone, **Merchants**, or **All** of them together. With one material chosen in the
-  list it takes that one. The route starts at the stop nearest to you and leaves out what your skill is not enough for and the stops you left out of the loop. Of the merchants it takes only the golden
-  ones. Press it again after you change **Places**, and the new route replaces the old one; **Undo** brings the old one back. **Start run** then leads you along it: to a merchant once, with
+  list it takes that one. The route starts at the stop nearest to you and leaves out what your skill is not enough for and the stops you left out of the loop. Of the merchants it takes only the large
+  golden bags, and of several with the same good the one who brings most, because you would buy nothing at the next. Press it again after you change **Places**, and the new route replaces the old one; **Undo** brings the old one back. **Start run** then leads you along it: to a merchant once, with
   what to buy there on the card, and around the veins and plants again and again. Merchants alone are visited one after the other, and then the arrow leads to the auction house.
 - **Your own route.** Click the places you want in the order you want to ride them, or change what Build route made. Another click takes a stop off, **Undo** goes one step back and **Clear route** starts over. The route may
   go on in another zone: right click out, go into the next one and click on. It holds 500 stops and stays when you leave the game. With more than 30 the map numbers every tenth. **Start run** follows it, and in My runs
@@ -1253,7 +1258,7 @@ In Harandar, start with herbs or a mixed loop. Ore alone needs at least one more
 
 The world map on **M** shows every place of ore and herbs in the zone and its merchants, and during a run its loop and the way to the next stop over them, with the other places fainter. Without a run it shows the route you are drawing.
 The button with the pickaxe in the upper right corner of the map hides all of it with a click and brings it back with another. A right click chooses ore, herbs, merchants, the run alone or nothing.
-Merchants are the bags of the Farm map, golden when something there pays now and grey when nothing does. Point at one for his goods, what they cost and what they bring.
+Merchants are the bags of the Farm map: large and golden, small and golden, or grey. Point at one for his goods, what they cost and what they bring.
 The minimap shows only the stops of the run until you choose more, and never merchants. The filter menu of either map has its choices under **Forever Flip**, **Settings → Farm** has a row for each map, and both have
 **Only what I can gather**. It goes by each vein: a small vein of thorium needs Mining 245 and a rich one 275, so at 250 the loop passes only the small ones. A dot says where something can appear. An addon cannot see whether a vein is there now. In dungeons, battlegrounds and wherever the game hides
 positions nothing is drawn.

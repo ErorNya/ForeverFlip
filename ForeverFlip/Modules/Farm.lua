@@ -18,8 +18,21 @@ local function clock()
 end
 
 -- The saved part
-local LISTS =
-    { "sessions", "rates", "flights", "loot", "places", "left", "names", "objects", "npcs", "kinds", "called", "held" }
+local LISTS = {
+    "sessions",
+    "rates",
+    "flights",
+    "loot",
+    "places",
+    "left",
+    "names",
+    "objects",
+    "npcs",
+    "opened",
+    "kinds",
+    "called",
+    "held",
+}
 function Farm.saved()
     local s = F.db.farm
     if type(s) ~= "table" then
@@ -807,10 +820,11 @@ local function ofHouse()
     return scope
 end
 
-function Farm.quote(key, now)
+-- `fresh`: read again, for a merchant's open window, which shows a price the moment it changes.
+function Farm.quote(key, now, fresh)
     now = now or clock()
     local scope = ofHouse()
-    local q = quotes[key]
+    local q = not fresh and quotes[key]
     if not q or now - q.at >= Farm.QUOTE_SECONDS or now < q.at then
         q = F.Data.reading(readQuote, key, now, scope)
         quotes[key] = q
@@ -823,9 +837,38 @@ function Farm.quoteIn(scope, key)
     return F.Data.reading(readQuote, key, clock(), scope)
 end
 
+-- The key an item has a price under, with the link of its lot where there is one. Nil when nobody has posted it. Gear is
+-- named in its key, and the client names it only once it has loaded it. Until then the one price known under its number
+-- is the one meant, because merchants sell no gear with an ending. With several the client is asked for the name.
+function Farm.keyOf(id, link)
+    local history = F.Data.market(F.db, F.Engine.scope()).history
+    local key = F.AH.keyFor(id, link)
+    if key and history[key] then
+        return key
+    elseif not key then
+        local known, only, more = F.Data.keysOf(history).byId[id], nil, false
+        for _, k in ipairs(type(known) == "table" and known or { known }) do
+            if history[k] and not U.otherLanguage(k) then
+                only, more = k, only ~= nil
+            end
+        end
+        if more then
+            Farm.nameOf(id)
+        elseif only then
+            return only
+        end
+    end
+    for _, kind in ipairs({ "commodity", "item" }) do
+        local k = U.key(kind, id)
+        if history[k] then
+            return k
+        end
+    end
+end
+
 -- The most a unit can bring: a quote only goes down from the usual price. It costs a tenth of a quote.
 local function readHigh(id)
-    local key = F.AH.keyFor(id) or U.key("commodity", id)
+    local key = Farm.keyOf(id) or U.key("commodity", id)
     local h = F.Data.market(F.db, F.Engine.scope()).history[key]
     local usual = h and not U.otherLanguage(key) and F.Market.usual(h)
     return U.finite(usual) and usual or 0
@@ -838,7 +881,7 @@ function Farm.high(id)
 end
 
 function Farm.quoteID(id, now)
-    return Farm.quote(F.AH.keyFor(id) or U.key("commodity", id), now)
+    return Farm.quote(Farm.keyOf(id) or F.AH.keyFor(id) or U.key("commodity", id), now)
 end
 
 function Farm.forgetQuotes()

@@ -1120,6 +1120,12 @@ def sold(folder, build=FOREVER):
     return out
 
 
+def lots_of(items, goods):
+    """The lines of the goods a merchant sells several of at once; items as of sold()."""
+    lots = {item: round(items[item][4] / items[item][1]) for item in sorted(goods)}
+    return ["    lots = {", *(f"        [{item}] = {n}," for item, n in lots.items() if n > 1), "    },"]
+
+
 def traders(folder, zones, players):
     items = sold(folder)
     people, *_ = make_merchants.merchants(folder, zones, att_maps(folder), items, side_of(folder), players, rows, columns_of, groups)
@@ -1148,6 +1154,7 @@ def write_traders(name, people, items, head):
         "-- goods: the price of one in copper, then two characters for the line of each merchant who never runs out: those",
         "-- in whose window players of this game saw it, and after the ! the rest. Who has only a few stands apart, as the",
         "-- two characters, how many he has, a colon, the minutes until the next one, and the ! where nobody saw it.",
+        "-- lots: how many pieces he sells at once, where that is more than one.",
         "F.Static.traders = {",
         "    npcs = {",
     ]
@@ -1161,7 +1168,7 @@ def write_traders(name, people, items, head):
         plain = plain[0] + ("!" + plain[1] if plain[1] else "")
         few = "".join(f" {pack2(n)}{limit}:{round(wait / 60)}{'' if seen else '!'}" for n, limit, wait, seen in sorted(who) if limit)
         lines.append(f"        [{item}] = {quote(f'{items[item][1]:.10g} {plain}{few}')},")
-    lines += ["    },", "}"]
+    lines += ["    },", *lots_of(items, goods), "}"]
     write(name, lines)
     print("merchants", len(order), "goods", len(goods), "pairs", sum(map(len, goods.values())))
 

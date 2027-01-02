@@ -793,6 +793,10 @@ end
 
 -- The rule the player saved for the item, never a session order: what the list page shows and
 -- removes (S.entry, order first, is what deals are evaluated with).
+function S.any()
+    return F.db ~= nil and next(list()) ~= nil
+end
+
 function S.saved(key)
     return F.db and key and list()[U.covering(list(), key)] or nil
 end

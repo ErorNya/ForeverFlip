@@ -18,6 +18,7 @@ local COLOURS = {
     ore = { 0.071, 0.847, 1 },
     herb = { 1, 0.31, 0.765 },
     shop = { 1, 0.78, 0.18 },
+    little = { 1, 0.78, 0.18 }, -- a merchant who brings too little for the way: a smaller mark
     idle = { 0.72, 0.65, 0.53 }, -- a merchant with nothing that pays
     line = { 1, 0.97, 0.88 },
     way = { 0.6, 1, 0.2 }, -- from the player to where the arrow leads; nothing on the ground of a map is that bright
@@ -40,10 +41,13 @@ end
 
 -- The same mark in a line of text: beside the map it says what the colour is.
 function M.sign(kind)
-    local cell, c = CELLS[(kind == "shop" or kind == "idle") and "shop" or "dot"], COLOURS[kind] or COLOURS.ore
+    local bag = kind == "shop" or kind == "little" or kind == "idle"
+    local cell, c, size = CELLS[bag and "shop" or "dot"], COLOURS[kind] or COLOURS.ore, kind == "little" and 10 or 13
     return string.format(
-        "|T%s:13:13:0:0:128:32:%d:%d:0:32:%d:%d:%d|t ",
+        "|T%s:%d:%d:0:0:128:32:%d:%d:0:32:%d:%d:%d|t ",
         MARKS,
+        size,
+        size,
         cell.at * 32,
         cell.at * 32 + 32,
         c[1] * 255,
@@ -275,12 +279,12 @@ end
 
 -- Merchants stand over the places, those with goods that pay over the others.
 function M.drawShops(draw, shops, o)
-    for _, paying in ipairs({ false, true }) do
+    for _, kind in ipairs({ "idle", "little", "shop" }) do
         for _, s in ipairs(shops) do
-            if (s.visit ~= nil) == paying then
-                local colour = paying and COLOURS.shop or COLOURS.idle
-                local size = (paying and 14 or 11) * o.scale
-                draw.dot(s.x * o.wide, s.y * o.high, size, colour, 1, paying and 3 or 2, "shop")
+            if kind == (s.visit and (s.visit.worth and "shop" or "little") or "idle") then
+                local large = kind == "shop"
+                local size = (large and 14 or 11) * o.scale
+                draw.dot(s.x * o.wide, s.y * o.high, size, COLOURS[kind], 1, large and 3 or 2, "shop")
             end
         end
     end
@@ -434,7 +438,7 @@ end
 -- A stop of a loop or route: what grows there, or the merchant.
 local function tipStop(owner, map, what, stop, state, title, hint)
     if stop.npc then
-        local shop = { npc = stop.npc, name = stop.name, visit = P.visitOf(stop.npc) }
+        local shop = V.shopOf(stop.npc) or { npc = stop.npc, name = stop.name }
         M.tipShop(owner, shop, true, title, hint)
     else
         M.tip(owner, map, M.spotAt(map, stop.group or what, stop), state, title, hint)

@@ -57,12 +57,16 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
   could not be told from the ground.
 - **Build route lays a route through the whole zone with one click.** Open the map of the zone you want to farm, choose **All**, **Ore**, **Herbs** or **Merchants** under **Places**, and press it. The
   route starts at the stop nearest to you, leaves out what your skill is not enough for and is yours to change: a click on a stop takes it off, and **Undo** brings back the route from before. It goes
-  only to merchants whose goods pay now, because the others would be a detour for nothing. In a run the arrow leads to each of them in turn, once, and the card names what to buy there. A route of
+  only to merchants whose goods pay for the way, and of several with the same good to one, because the others would be a detour for nothing. In a run the arrow leads to each of them in turn, once, and the card names what to buy there. A route of
   merchants alone ends at the auction house. A route can have 500 stops, up from 100, because the largest zone has 414. On a route of more than 30 stops the map numbers every tenth one.
 - **The mouse wheel zooms the Farm map.** It goes in at the pointer, up to almost five times, so places that stand close together come apart. Drag the enlarged map to look around; the dots keep
   their size.
-- **The map shows merchants too.** They are square with a bag on them: golden when something there pays now, grey when nothing does. Point at one to see his goods, their cost and profit, and click
-  a golden one to start a run to him. **Merchants** under the map shows them alone.
+- **The map shows merchants too.** They are square with a bag on them: golden when something there pays now, smaller when it brings less than 5 silver, grey when nothing does. Point at one to see his goods, their cost and
+  profit, and click a golden one to start a run to him. **Merchants** under the map shows them alone.
+- **The map and a merchant's window name the same goods.** The map called merchants idle whose window then listed something to buy. It gave each good to one merchant, the best for it, left out what brings less than
+  5 silver a piece, and counted sales, bags and gold by rules of its own. Now one rule decides for the map, the Vendors page and the window. It also takes in your shopping list and goods sold in lots. A good no list
+  knows, as Blizzard adds them, stays on the map from the first time you open the window, even before it pays. Until then the card says **Nothing known here pays now**. The window in turn lists goods that sell once in
+  ten days when one brings 5 silver or more, and gear worth disenchanting, as the Vendors page did already.
 - **Start run leads to a merchant too.** The arrow on the card points at him, so no pin is needed on the map, and after him at the auction house. Start farming on the way, or press **Add to
   run** while you farm, and the visit and the farming are one run. At his window the card goes through the same list as the merchant window, in the same order and for the same sums, and
   says what all of it brings.

@@ -1338,50 +1338,93 @@ local function visitSums(visit)
     return cost, visit.gain > 0 and money(visit.gain) or phrase("%s if in stock", money(gain))
 end
 
--- The merchants of a zone: { npc, name, x, y (0-1), walks, visit = what pays there, or nil }, those with goods that
--- pay first, in the order of the Vendors page.
+-- A merchant on a map: { npc, name, x, y (0-1), walks, stand = all that is known of his goods, or nil before the first
+-- answer, visit = the same when something can be bought there }.
+local function shopFor(who, stand)
+    return {
+        npc = who.npc,
+        name = who.name,
+        x = who.x,
+        y = who.y,
+        walks = who.walks,
+        stand = stand,
+        visit = stand and stand.offers[1] and stand or nil,
+    }
+end
+
+function V.shopOf(npc)
+    local who = K.person(npc)
+    return who and shopFor(who, P.standOf(npc))
+end
+
+-- The merchants of a zone: first those worth the way (`paying` of them), then those who bring less (`little`), then
+-- the rest.
 local shopData = {}
 function V.shops(map)
-    local visits, people = P.allVisits(), K.onMap(map)
-    if shopData.visits == visits and shopData.people == people then
+    local people = K.onMap(map)
+    local stands = P.stands(people)
+    if shopData.stands == stands and shopData.people == people then
         return shopData
     end
-    local data, by = { visits = visits, people = people, list = {}, paying = 0 }, {}
-    for _, who in ipairs(people) do
-        by[who.npc] = { npc = who.npc, name = who.name, x = who.x, y = who.y, walks = who.walks }
+    local data, rank = { stands = stands, people = people, list = {}, paying = 0, little = 0 }, {}
+    for i, who in ipairs(people) do
+        local shop = shopFor(who, stands and stands[who.npc])
+        data.list[i] = shop
+        rank[shop] = shop.visit and (shop.visit.worth and 1 or 2) or 3
+        data.paying = data.paying + (rank[shop] == 1 and 1 or 0)
+        data.little = data.little + (rank[shop] == 2 and 1 or 0)
     end
-    for _, visit in ipairs(visits) do
-        local shop = by[visit.who.npc]
-        if shop then
-            shop.visit, by[shop.npc] = visit, nil
-            data.list[#data.list + 1] = shop
+    table.sort(data.list, function(a, b)
+        if rank[a] ~= rank[b] then
+            return rank[a] < rank[b]
+        elseif rank[a] == 3 then
+            return a.npc < b.npc
         end
-    end
-    data.paying = #data.list
-    for _, who in ipairs(people) do
-        data.list[#data.list + 1] = by[who.npc]
-    end
+        return P.byGain(a.visit, b.visit)
+    end)
     shopData = data
     return data
 end
 
--- What the mark of a merchant says: { head, lines = { { left, right } }, hint }.
+local KEPT = { out = "sold out", held = "you already hold a day of its sales", gold = "too dear" }
+
+-- What the mark of a merchant says: { head, lines = { { left, right } }, hint }. It is what his window would list, as far
+-- as his goods are known.
 function V.shopCard(shop)
-    local lines, visit = {}, shop.visit
+    local lines, visit, stand = {}, shop.visit, shop.stand
     if visit then
         for i, o in ipairs(visit.offers) do
             if i <= 5 then
-                lines[i] = { Farm.nameOf(o.item), phrase("+%s each", money(o.gain)) }
+                lines[i] = {
+                    Farm.nameOf(o.item),
+                    o.shop and L("on your shopping list") or phrase("+%s each", money(o.gain)),
+                }
             end
         end
         if #visit.offers > 5 then
             lines[6] = { phrase("and %s more", #visit.offers - 5) }
         end
+    elseif stand then
+        local read = K.opened(shop.npc)
+        lines[1] = { L(read and "Nothing here pays now." or "Nothing known here pays now.") }
+        if not read then
+            lines[2] = { L("Open the window once, and the map knows all goods here.") }
+        end
+    else
+        lines[1] = { L("Working out what pays now…") }
+    end
+    for i, o in ipairs(stand and stand.left or {}) do
+        if i <= 3 then
+            lines[#lines + 1] = { Farm.nameOf(o.item), L(KEPT[o.why]) }
+        end
+    end
+    if visit then
         local cost, gain = visitSums(visit)
         lines[#lines + 1] = { L("Cost"), money(cost) }
         lines[#lines + 1] = { L("Profit"), gain }
-    else
-        lines[1] = { P.answer() and L("Nothing here pays now.") or L("Working out what pays now…") }
+        if not visit.worth then
+            lines[#lines + 1] = { L("It is little, so Build route leaves this merchant out.") }
+        end
     end
     if shop.walks then
         lines[#lines + 1] = { L("This merchant walks a long way and may be elsewhere.") }
@@ -1417,8 +1460,12 @@ function V.goOn()
         if not P.answer() then
             return
         end
+        local visits = {}
         for _, shop in ipairs(V.shops(map).list) do
-            npcs[#npcs + 1] = shop.visit and shop.npc or nil
+            visits[#visits + 1] = shop.visit
+        end
+        for i, visit in ipairs(P.round(visits)) do
+            npcs[i] = visit.who.npc
         end
     end
     local what = V.kind ~= "shop" and V.what() or nil
@@ -1644,10 +1691,7 @@ function sent.trip(page)
 end
 
 function sent.vendor(page)
-    local visits, on = P.allVisits(), nil
-    for _, v in ipairs(visits) do
-        on = v.who.npc == V.at.npc and v or on
-    end
+    local on = P.visitOf(V.at.npc)
     if not on then
         return
     end
@@ -1663,9 +1707,9 @@ function sent.vendor(page)
         }
     end
     pin(on)
-    for _, v in ipairs(visits) do
-        if v ~= on and v.who.map == on.who.map and #pins < 4 then
-            pin(v)
+    for _, shop in ipairs(V.shops(on.who.map).list) do
+        if shop.visit and shop.visit.worth and shop.npc ~= on.who.npc and #pins < 4 then
+            pin(shop.visit)
         end
     end
     local first, cost, gain = on.offers[1], visitSums(on)
@@ -1803,20 +1847,25 @@ local function shopSide(side, shops)
             side[#side + 1] = { "", shop.name .. ": " .. gain, act = "vendormap", arg = shop.npc, mark = "shop" }
         end
     end
-    local rest = #shops.list - min(9, shops.paying)
+    local idle = #shops.list - shops.paying - shops.little
     if not shops.list[1] then
         side[#side + 1] = { "", L("none known yet") }
-    elseif rest > 0 and shops.paying > 9 then
-        side[#side + 1] = { "", phrase("and %s more", rest) }
-    elseif rest > 0 then
-        side[#side + 1] = { "", phrase("nothing that pays now: %s", rest), mark = "idle" }
+    end
+    if shops.paying > 9 then
+        side[#side + 1] = { "", phrase("and %s more", shops.paying - 9) }
+    end
+    if shops.little > 0 then
+        side[#side + 1] = { "", phrase("bring less than %s: %s", money(K.least()), shops.little), mark = "little" }
+    end
+    if idle > 0 then
+        side[#side + 1] = { "", phrase("nothing that pays now: %s", idle), mark = "idle" }
     end
 end
 
 -- Every place, and the route the player makes of them.
 local function everyPlace(page, zone, data)
     local map, route = page.map, T.route()
-    local side, shops = {}, { list = {}, paying = 0 }
+    local side, shops = {}, { list = {}, paying = 0, little = 0 }
     map.stops, map.route = T.project(route, nil, map.map), true
     map.tap = zone and "route" or nil
     if zone and (V.kind == "both" or V.kind == "shop") then
@@ -1921,8 +1970,11 @@ local function everyPlace(page, zone, data)
         page.say = V.kind == "shop" and L("Click a zone to see its merchants.") or L("Click a zone to see its places.")
     elseif V.kind == "shop" or shops.list[1] and data.hidden == 0 and not data.places[1] and not data.closed[1] then
         page.say = shops.paying > 0
-                and L("Build route leads to every golden bag. Or click one to see what pays at that merchant.")
-            or shops.list[1] and L("None of these merchants has goods that pay now.")
+                and L(
+                    "Build route takes the large golden bags and buys each good at one of them. Or click one to see what pays there."
+                )
+            or shops.little > 0 and L("These merchants bring little now. Click a small golden bag to see what.")
+            or shops.list[1] and L("None of these merchants has known goods that pay now.")
             or L("No merchants known here yet. Everyone whose window you open is kept.")
     elseif data.hidden > 0 and not data.places[1] then
         page.say = L('Everything here needs a skill you do not have. Turn off "Only what I can gather" to see it.')

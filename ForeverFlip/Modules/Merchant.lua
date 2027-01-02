@@ -3,22 +3,8 @@
 -- purchase is a click of the player.
 local F = ForeverFlip
 local U = F.Util
-local M = F.Market
 local V = {}
 F.Merchant = V
-
-local function historyFor(id, link)
-    local history = F.Data.market(F.db, F.Engine.scope()).history
-    local key = F.AH.keyFor(id, link)
-    if key and history[key] then
-        return key, history[key]
-    end
-    for _, k in ipairs({ U.key("commodity", id), U.key("item", id) }) do
-        if history[k] then
-            return k, history[k]
-        end
-    end
-end
 
 -- Merchant item info: the capability adapter's (Compat.merchantItem).
 local function merchantInfo(i)
@@ -36,6 +22,8 @@ local function underWay(key)
     return n
 end
 
+V.underWay = underWay
+
 -- Units of the item in the bags. Gear is counted by its ending too: another ending of the same item is
 -- another thing, and its arrival is no answer of the merchant.
 local function inBags(key, id)
@@ -50,8 +38,12 @@ local function inBags(key, id)
 end
 
 -- The goods as a row of the shopping list: whole lots of the merchant's, or one lot when the entry
--- names no quantity. What the wallet does not cover at all still stands: the click says why.
+-- names no quantity. What the wallet does not cover at all still stands: the click says why. The Farm map asks here
+-- too, without a link.
 local function listed(id, link, unit, bundle, available)
+    if not F.Shopping.any() then
+        return nil -- the map asks this of a thousand goods
+    end
     for _, key in ipairs({ F.AH.keyFor(id, link) or false, U.key("commodity", id), U.key("item", id) }) do
         local e, max, left
         if key then
@@ -72,14 +64,10 @@ local function listed(id, link, unit, bundle, available)
     end
 end
 
--- Units of the key bought for resale and not sold yet, those still on their way to the bags included.
-local function held(key)
-    local position = F.Engine.char().positions[key]
-    return (position and position.qty or 0) + underWay(key)
-end
+V.listed = listed
 
--- What the shopping list wants from this merchant, then the profitable goods, best profit first. What the run under
--- way came here for is listed by the rule that sent the player: it may sell less often, or be there to disenchant.
+-- What the shopping list wants from this merchant, then the profitable goods, best profit first. Which those are and
+-- how many to buy FarmStock.lua decides, for the map and the Vendors page as well.
 local function offers(now)
     now = now or F.Engine.clock()
     local out, wanted = {}, F.FarmTrip.wanted()
@@ -104,42 +92,13 @@ local function offers(now)
             want.id, want.left = id, available or -1
             out[#out + 1] = want
         elseif id and purchasable ~= false and not extended and (price or 0) > 0 and (quantity or 0) > 0 then
-            local key, h = historyFor(id, link)
-            local market = h and F.Market.usual(h)
-            local unit = price / quantity
-            local exit, each, perDay, day, dust
-            if wanted[id] then
-                local gain, quote, way, value = F.FarmStock.gain(id, unit)
-                if way == "disenchant" and gain > 0 then
-                    key = key or F.AH.keyFor(id, link) or U.key("item", id)
-                    exit, each, day, dust = quote.ask, gain, F.FarmStock.DUST, value
-                end
-            end
-            if not dust and key and U.finite(market) then
-                local item = U.parseKey(key)
-                local today = type(h.days) == "table" and h.days[#h.days]
-                local low = today and today.min
-                ---@diagnostic disable-next-line: param-type-mismatch
-                local reference = U.finite(low) and math.min(market, low) or market
-                reference = math.min(reference, F.Market.saleCap(h) or reference)
-                exit = U.below(reference)
-                each = M.unitNet(id, item.kind, key, exit) - unit
-                local d = F.Deals.saleability(key, h, exit, now)
-                -- As a resale on the auction house: the sales times the item's trust factor, and
-                -- at most one day of them held, the stock already held included. Offered without
-                -- it, every click (or visit) bought one more day of sales.
-                perDay = d.known and d.perDay * F.Deals.trust(key, now) or 0
-                if each > 0 and (perDay >= 0.5 or wanted[id] and d.known and d.perDay >= F.FarmStock.RARE) then
-                    day = math.max(1, math.floor(perDay))
-                end
-            end
-            if day then
-                local qty = day - held(key)
-                if (available or -1) >= 0 then
-                    qty = math.min(qty, available * quantity)
-                end
-                -- The merchant sells whole lots only, and one more would be over a day of sales.
-                qty = math.floor(math.min(qty, math.floor(budget / unit)) / quantity) * quantity
+            local K, unit = F.FarmStock, price / quantity
+            local key = F.Farm.keyOf(id, link) or F.AH.keyFor(id, link) or U.key("item", id)
+            local quote = F.Farm.quote(key, now, true)
+            local each, _, day, _, dust, perDay = K.judge(id, unit, now, quote, wanted[id])
+            if each then
+                local shelf = (available or -1) >= 0 and available * quantity or nil
+                local qty = K.amount(day - K.held(id, key), shelf, quantity, budget, unit)
                 if qty >= 1 then
                     out[#out + 1] = {
                         index = i,
@@ -150,7 +109,7 @@ local function offers(now)
                         link = link,
                         unit = unit,
                         stack = quantity,
-                        exit = exit,
+                        exit = quote.ask,
                         each = each,
                         perDay = perDay,
                         dust = dust, -- what one is worth disenchanted, where that is the plan
@@ -214,7 +173,7 @@ end
 -- Why one of his goods is not on the list though he has it: "held" a day of sales, "poor", "gold" or "rare".
 function V.whyNot(id, offer)
     local gain = F.FarmStock.gain(id, offer.unit)
-    if held(offer.key) > 0 then
+    if F.FarmStock.held(id, offer.key) > 0 then
         return "held"
     elseif not gain or gain <= 0 then
         return "poor"
@@ -785,7 +744,7 @@ function V.lotOf(id)
                 F.AH.requestItem(id)
                 return nil, "late"
             end
-            local key = historyFor(id, link) or F.AH.keyFor(id, link) or U.key("item", id)
+            local key = F.Farm.keyOf(id, link) or F.AH.keyFor(id, link) or U.key("item", id)
             return { key = key, unit = price / quantity, stack = quantity }
         end
     end

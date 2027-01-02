@@ -15,10 +15,11 @@ K.version = 0
 K.WAIT = 6 * 3600
 K.KNOWN = 30 * 86400 -- goods without a limit count as there, or as not sold, this long after a visit
 K.DUST = 5 -- pieces to disenchant from one visit
-K.RARE = 0.1 -- sales a day under which nothing is worth the way
+K.OFTEN = 0.5 -- sales a day from which any profit counts
+K.RARE = 0.1 -- sales a day under which nothing does; between the two one piece has to bring K.least()
 K.NONE, K.ENDLESS = -3, -1 -- "avail" of what he does not sell, and of what never runs out
 
--- The least gain that makes a visit worth a line: 5 silver, or 10 gold where prices are Retail's.
+-- The least profit worth the way to a merchant: 5 silver, or 10 gold where prices are Retail's.
 function K.least()
     return F.AH.isRetail() and 100000 or 500
 end
@@ -183,6 +184,12 @@ local function each(g, seller)
 end
 K.each = each
 
+-- How many pieces he sells at once.
+function K.lot(item)
+    local lots = F.Static.traders and F.Static.traders.lots
+    return lots and lots[item] or 1
+end
+
 -- The full price of what a merchant of the player's side never runs out of.
 function K.always(item)
     local g, side, price = good(item), mySide(), nil
@@ -258,9 +265,10 @@ local function save(npc, list)
 end
 
 -- What one of an item brings above its merchant price, by the best way out: the auction house, or its dust for
--- who can disenchant. Returns the gain, the quote, and "disenchant" with the value then.
-function K.gain(item, price)
-    local q = Farm.quoteID(item)
+-- who can disenchant. Returns the gain, the quote, and "disenchant" with the value then. `q`: the quote where the key is
+-- known better than from the item alone.
+function K.gain(item, price, q)
+    q = q or Farm.quoteID(item)
     local net = q.net
     if q.kind == "gear" or not q.kind and F.AH.kindOf(item) == "gear" then
         local dust = F.Disenchant.canDisenchant() and F.Disenchant.value(item)
@@ -274,6 +282,42 @@ end
 -- An item that binds when picked up is no use to the auction house.
 local function binds(id)
     return select(14, U.itemInfo(id)) == 1
+end
+
+-- Whether a good is worth buying at `price` to sell on. The map, the Vendors page, the trip and the merchant's own
+-- window ask here and nowhere else, so that none of them names a good another leaves out. What a run came for
+-- (`wanted`) stays on the list when it brings less than it did at the start.
+-- Returns what one brings, the quote, the pieces of a day, "disenchant" with the value, and the sales a day to count on.
+function K.judge(item, price, now, q, wanted)
+    local gain, exit, value
+    gain, q, exit, value = K.gain(item, price, q)
+    local worth = gain and (wanted or gain >= K.least())
+    if exit and not worth then
+        gain, exit, value = q.net and q.net - price, nil, nil
+    end
+    if not gain or gain <= 0 or binds(item) then
+        return nil
+    elseif exit then
+        return gain, q, K.DUST, exit, value
+    end
+    local sold = q.perDay or 0
+    local counted = sold * F.Deals.trust(q.key, now)
+    if counted >= K.OFTEN or worth and sold >= K.RARE then
+        return gain, q, max(1, floor(counted)), nil, nil, counted
+    end
+end
+
+-- The units that go before new ones: what the characters hold, or what was bought for resale, whichever is more, and
+-- what a merchant still has to hand over.
+function K.held(item, key)
+    local position = F.Engine.char().positions[key]
+    return max(Farm.holding(item, key), position and position.qty or 0) + F.Merchant.underWay(key)
+end
+
+-- How many to buy of `want`: no more than he has, than the gold for one item reaches, and in his whole lots.
+function K.amount(want, shelf, lot, gold, price)
+    local n = min(want, shelf or math.huge, gold and floor(gold / price) or math.huge)
+    return max(0, floor(n / lot) * lot)
 end
 
 local function soldOut(e, now)
@@ -326,18 +370,23 @@ function K.learn(npc, name, rows, whole, now)
     if map and type(name) == "string" then
         keepPerson(npc, map, x, y, name)
     end
+    if whole then
+        Farm.saved().opened[npc] = now
+    end
     local list, there = U.copy(K.shelf(npc)), {}
     if not whole then
         for _, e in pairs(list) do
             e.start = nil
         end
     end
-    local shown = {}
+    local shown, listed = {}, K.listed(npc)
     for _, row in ipairs(rows) do
         there[row.id] = true
-        local old = list[row.id]
-        local gain = not binds(row.id) and K.gain(row.id, row.price)
-        if not binds(row.id) and (row.avail >= 0 or old or gain and gain >= K.least()) then
+        local old, line = list[row.id], listed[row.id]
+        -- What the list vouches for needs no room of its own until it pays. All the rest is kept, also what brings
+        -- nothing today: its price may rise, and then the map has to know who sells it.
+        local vouched = line and line.known and line.limit == 0
+        if not binds(row.id) and (row.avail >= 0 or old or not vouched or (K.gain(row.id, row.price) or 0) > 0) then
             local e = old or { most = 0, gone = 0, wait = 0 }
             observe(e, row.avail, whole, now)
             e.price, e.avail, e.at = row.price, row.avail, now
@@ -349,15 +398,18 @@ function K.learn(npc, name, rows, whole, now)
         end
     end
     if whole then
-        for item in pairs(K.listed(npc)) do
-            if not there[item] and not list[item] and (K.gain(item, good(item).price) or 0) >= K.least() then
+        for item in pairs(listed) do
+            if not there[item] and not list[item] then
                 list[item] = { price = good(item).price, avail = K.NONE, most = 0, at = now, gone = 0, wait = 0 }
             end
         end
         for item, e in pairs(list) do
             if not there[item] and K.runsOut(npc, item, e) then
                 observe(e, 0, false, now)
-                shown[#shown + 1] = { item = item, avail = 0 }
+                -- Others are told of what was seen here before, or what pays. The rest of the list is no news to them.
+                if (e.most or 0) > 0 or (K.gain(item, e.price) or 0) >= K.least() then
+                    shown[#shown + 1] = { item = item, avail = 0 }
+                end
             elseif not there[item] then
                 e.avail, e.at, e.gone = K.NONE, now, 0
                 e.start, e.intervals = nil, nil
@@ -368,15 +420,25 @@ function K.learn(npc, name, rows, whole, now)
     return shown
 end
 
--- The goods of a merchant by the bundled list: { [item] = how many he has, or 0 where they never run out }.
+-- Whether the player has read all of his window lately: then nothing he sells is missing here.
+function K.opened(npc, now)
+    local at = tonumber(Farm.saved().opened[npc])
+    now = now or F.Engine.clock()
+    return at ~= nil and now >= at and now - at <= K.KNOWN
+end
+
+-- The goods of a merchant by the bundled list: { [item] = { limit = how many he has, or 0 where they never run out,
+-- known = players saw it in his window } }.
 local lists = {}
 function K.listed(npc)
     if not lists[npc] then
         local out, line = {}, indexed()[npc]
         for item in pairs(line and F.Static.traders.goods or {}) do
-            each(good(item), function(n, limit)
-                out[item] = n == line and (limit or 0) or out[item]
-                return n == line
+            each(good(item), function(n, limit, _, known)
+                if n == line then
+                    out[item] = { limit = limit or 0, known = known or nil }
+                    return true
+                end
             end)
         end
         lists = { [npc] = out } -- only of the merchant at hand
@@ -386,7 +448,8 @@ end
 
 -- Whether a merchant has only a few of an item, by his window (`e`) or by the list.
 function K.runsOut(npc, item, e)
-    return e and e.most > 0 or (K.listed(npc)[item] or 0) > 0
+    local line = K.listed(npc)[item]
+    return e and e.most > 0 or line ~= nil and line.limit > 0
 end
 
 -- What is known of an item at a merchant
@@ -443,6 +506,14 @@ function K.state(npc, item, seller, now)
     return e.avail == 1 and "one" or "in", info
 end
 
+-- What his window said goes before the list.
+local function byWindow(s, item)
+    local own = K.shelf(s.who.npc)[item]
+    s.price = own and own.price or s.price
+    s.limit = own and own.avail >= 0 and max(own.most, own.avail) or s.limit
+    return s
+end
+
 -- Every merchant known to sell an item, of the player's side.
 function K.sellers(item)
     local out, seen, side = {}, {}, mySide()
@@ -474,9 +545,47 @@ function K.sellers(item)
         end
     end
     for _, s in ipairs(out) do
-        local own = K.shelf(s.who.npc)[item]
-        s.price = own and own.price or s.price
-        s.limit = own and own.avail >= 0 and max(own.most, own.avail) or s.limit
+        byWindow(s, item)
+    end
+    return out
+end
+
+-- Everything known of these merchants: { [npc] = { [item] = seller } }. The list goes by items, so one pass over it
+-- serves all of them, and that of a map (K.onMap) is kept: its prices are asked for again every minute.
+local stocked = {}
+function K.stocks(people)
+    local off = F.Crafting.merchantDiscount() or 0
+    if stocked.people == people and stocked.version == K.version and stocked.off == off then
+        return stocked.out
+    end
+    local out, lines = {}, {}
+    for _, who in ipairs(people) do
+        out[who.npc] = {}
+        local n = indexed()[who.npc]
+        if n then
+            lines[n] = who
+        end
+    end
+    local item, price
+    local function take(n, limit, wait, known)
+        local who = lines[n]
+        if who then
+            out[who.npc][item] =
+                byWindow({ who = who, price = price, limit = limit, wait = wait, known = known or nil }, item)
+        end
+    end
+    for id in pairs(next(lines) and F.Static.traders.goods or {}) do
+        local g = good(id)
+        item, price = id, F.Crafting.lessDiscount(g.price)
+        each(g, take)
+    end
+    for _, who in ipairs(people) do
+        for id in pairs(K.shelf(who.npc)) do
+            out[who.npc][id] = out[who.npc][id] or byWindow({ who = who, met = true }, id)
+        end
+    end
+    if people == onMap.list then
+        stocked = { people = people, version = K.version, off = off, out = out }
     end
     return out
 end
@@ -549,39 +658,66 @@ local function before(a, b)
     return a.way < b.way or a.way == b.way and a.who.npc < b.who.npc
 end
 
+-- Whether anybody pays more for it than it costs here. Most goods of merchants fail this, and it is told without their
+-- sales. The name of gear may still be missing, so that is asked in full.
+local function mayPay(item, price)
+    return F.AH.kindOf(item) == "gear" or Farm.high(item) > price
+end
+
+-- One good at one merchant, as the pages, the map and a run hold it.
+local function line(item, s, now, gain, q, day, exit, value)
+    local state, info = K.state(s.who.npc, item, s, now)
+    return {
+        item = item,
+        seller = s,
+        who = s.who,
+        state = state,
+        info = info,
+        price = s.price,
+        gain = gain,
+        q = q,
+        day = day,
+        exit = exit,
+        ask = value,
+    }
+end
+
+-- How many of it to buy: a day of sales less what is held, as at his own window. `want` is what is missing, wherever
+-- it is bought.
+local function fill(o, gold)
+    local info, lot = o.info, K.lot(o.item)
+    local shelf = info and info.avail and info.avail > 0 and info.avail or o.seller.limit
+    o.shelf = shelf and shelf > 0 and shelf * lot or nil
+    o.held = K.held(o.item, o.q.key)
+    o.want = max(0, o.day - o.held)
+    o.qty = K.amount(o.want, o.shelf, lot, gold, o.price)
+    return o
+end
+
 -- The line of one item: the merchant to go to and what it brings; nil when it does not pay.
 -- `secs(who)` is the time to him, or nil.
 function K.offer(item, secs, now)
     local g = good(item)
-    local least = K.least()
-    if g then
+    now = now or F.Engine.clock()
+    -- A window may have asked less than the list, so what was seen in one is not left out by the list's price.
+    if g and not K.met()[item] then
         local price = F.Crafting.lessDiscount(g.price)
-        -- Most goods of merchants cost more than anybody pays for them. That is told without their sales.
-        if F.AH.kindOf(item) ~= "gear" and Farm.high(item) - price < least then
+        if not mayPay(item, price) or not K.judge(item, price, now) then
             return nil
         end
-        local gain = K.gain(item, price)
-        if not gain or gain < least then
-            return nil
-        end
-    end
-    if binds(item) then
-        return nil
     end
     local best, second, others = nil, nil, 0
-    local asked, gain, q, exit, value
+    local asked, gain, q, day, exit, value
     for _, s in ipairs(K.sellers(item)) do
         if (s.price or math.huge) ~= asked then
             asked = s.price or math.huge
-            gain, q, exit, value = K.gain(item, asked)
+            gain, q, day, exit, value = K.judge(item, asked, now)
         end
-        if gain and gain >= least and (exit or (q.perDay or 0) >= K.RARE) then
-            local state, info = K.state(s.who.npc, item, s, now)
-            local way = secs(s.who) or math.huge
-            local row =
-                { item = item, seller = s, who = s.who, state = state, info = info, way = way, gain = gain, q = q }
-            row.exit, row.ask, row.rank = exit, value, rank(row)
-            others = others + (state ~= "no" and 1 or 0)
+        if gain then
+            local row = line(item, s, now, gain, q, day, exit, value)
+            row.way = secs(s.who) or math.huge
+            row.rank = rank(row)
+            others = others + (row.state ~= "no" and 1 or 0)
             if before(row, best) then
                 best, second = row, best
             elseif before(row, second) then
@@ -592,14 +728,38 @@ function K.offer(item, secs, now)
     if best then
         best.others = others - 1
         best.also = second and second.state ~= "no" and second.who or nil
-        local q, s = best.q, best.seller
-        local held = Farm.holding(item, q.key)
-        -- One day of sales, as at the merchant's own window; five pieces to disenchant.
-        local day = best.exit and K.DUST or max(1, floor(q.perDay * F.Deals.trust(q.key, now)))
-        local shelf = best.info and best.info.avail and best.info.avail > 0 and best.info.avail or s.limit
-        best.qty = max(0, min(day - held, shelf and shelf > 0 and shelf or math.huge))
-        best.held = held
-        best.price = s.price
+        fill(best)
     end
     return best
+end
+
+-- One good of one merchant, whoever else has it, by the rule of his window: nil when it is not for the player.
+-- `gold`: what may go into one item, nil without a limit. `why` says what keeps it out of his window though it pays:
+-- "out", "held" or "gold".
+function K.at(item, s, now, gold)
+    local wanted = s.price and F.Merchant.listed(item, nil, s.price, K.lot(item), s.limit or -1)
+    if wanted then
+        local o = line(item, s, now, 0, Farm.quote(wanted.key, now))
+        o.shop, o.held, o.want, o.qty = wanted.shop, 0, wanted.qty, wanted.qty
+        o.why = o.state == "out" and "out" or nil
+        return o.state ~= "no" and o or nil
+    elseif not s.price or not mayPay(item, s.price) then
+        return nil
+    end
+    local gain, q, day, exit, value = K.judge(item, s.price, now)
+    local o = gain and line(item, s, now, gain, q, day, exit, value)
+    if not o or o.state == "no" then
+        return nil
+    end
+    fill(o, gold)
+    if o.state == "out" then
+        o.why = "out"
+    elseif o.want < 1 then
+        o.why = "held"
+    elseif o.qty < 1 then
+        o.why = "gold"
+        -- Else he sells only more at once than a day of sales takes.
+        return K.amount(o.want, o.shelf, K.lot(item)) > 0 and o or nil
+    end
+    return o
 end

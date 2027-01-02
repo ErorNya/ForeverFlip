@@ -335,8 +335,9 @@ local function goods(ctx)
     end
     for _, item in ipairs(K.items()) do
         -- The house is asked for once an item that way, not once a merchant.
+        -- A line of its own is for what pays for the way. A merchant's other goods stand on his card and in his window.
         local offer = F.Data.reading(K.offer, item, way)
-        if offer and offer.qty > 0 then
+        if offer and offer.qty > 0 and offer.gain * offer.qty >= K.least() then
             local _, guess, ship = ctx.way("n" .. offer.who.npc, offer.who.map, offer.who.x, offer.who.y)
             offer.guess, offer.ship = guess, ship
             local least = low(offer.who.map)
@@ -704,6 +705,9 @@ function P.afford(offers, gold)
     return out, gold
 end
 
+-- How far a word about the shelf is believed where merchants are compared.
+local WEIGHT = { ["in"] = 1, one = 1, told = 0.5, new = 0.25 }
+
 -- The rows of a page are kept until something they are made of changes.
 local kept = {}
 local function once(name, make, more)
@@ -811,7 +815,35 @@ function P.vendorRows()
     end)
 end
 
--- Merchants, one entry for each: { who, offers, buy, cost, gain (what is certain), maybe, sum, way, level }.
+-- What the goods of a visit cost and bring: buy (what the gold reaches), cost, gain (what is certain), maybe, sum.
+local function weigh(v, gold)
+    v.buy = P.afford(v.offers, gold)
+    v.cost, v.gain, v.maybe, v.sum = 0, 0, 0, 0
+    for _, o in ipairs(v.offers) do
+        v.sum = v.sum + o.gain * o.qty
+    end
+    for _, o in ipairs(v.buy) do
+        local money = o.gain * o.qty
+        if o.state == "in" or o.state == "one" then
+            v.gain, v.cost = v.gain + money, v.cost + o.price * o.qty
+        elseif o.state == "new" or o.state == "told" then
+            v.maybe = v.maybe + money
+        end
+    end
+end
+
+-- What is certain first, then what may be there.
+function P.byGain(a, b)
+    if a.gain ~= b.gain then
+        return a.gain > b.gain
+    elseif a.maybe ~= b.maybe then
+        return a.maybe > b.maybe
+    end
+    return a.who.npc < b.who.npc
+end
+
+-- Merchants, one entry for each, with the goods they are the best one for: { who, offers, way, level } and the sums of
+-- weigh.
 function P.visits(offers, gold)
     local by, out = {}, {}
     for _, o in ipairs(offers) do
@@ -824,28 +856,9 @@ function P.visits(offers, gold)
         v.offers[#v.offers + 1] = o
     end
     for _, v in ipairs(out) do
-        v.buy = P.afford(v.offers, gold)
-        v.cost, v.gain, v.maybe, v.sum = 0, 0, 0, 0
-        for _, o in ipairs(v.offers) do
-            v.sum = v.sum + o.gain * o.qty
-        end
-        for _, o in ipairs(v.buy) do
-            local money = o.gain * o.qty
-            if o.state == "in" or o.state == "one" then
-                v.gain, v.cost = v.gain + money, v.cost + o.price * o.qty
-            elseif o.state == "new" or o.state == "told" then
-                v.maybe = v.maybe + money
-            end
-        end
+        weigh(v, gold)
     end
-    table.sort(out, function(a, b)
-        if a.gain ~= b.gain then
-            return a.gain > b.gain
-        elseif a.maybe ~= b.maybe then
-            return a.maybe > b.maybe
-        end
-        return a.who.npc < b.who.npc
-    end)
+    table.sort(out, P.byGain)
     return out
 end
 
@@ -856,12 +869,120 @@ function P.allVisits()
     end) or {}
 end
 
-function P.visitOf(npc)
-    for _, v in ipairs(P.allVisits()) do
-        if v.who.npc == npc then
-            return v
+-- What the window of a merchant lists first: the shopping list, then the most profit.
+local function byWindow(a, b)
+    if (a.shop ~= nil) ~= (b.shop ~= nil) then
+        return a.shop ~= nil
+    elseif a.gain * a.qty ~= b.gain * b.qty then
+        return a.gain * a.qty > b.gain * b.qty
+    end
+    return a.item < b.item
+end
+
+-- Everything a merchant has for the player, also what another sells as well, by the rule of his own window: a visit
+-- with `left` (goods that pay and cannot be bought now, with why) and `worth` (it pays for the way).
+local function stand(who, stock, answer, now, gold)
+    local v = { who = who, offers = {}, left = {} }
+    v.way, v.guess, v.ship = answer.ctx.way("n" .. who.npc, who.map, who.x, who.y)
+    local least = low(who.map)
+    v.level = least and answer.ctx.level < least - 2 and least or nil
+    for item, s in pairs(stock) do
+        local o = K.at(item, s, now, gold)
+        if o then
+            o.way, o.guess, o.ship, o.level = v.way, v.guess, v.ship, v.level
+            table.insert(o.why and v.left or v.offers, o)
+            v.worth = v.worth or not o.why and o.shop ~= nil
         end
     end
+    return v
+end
+
+local function addStands(stands, people, answer)
+    local limit = F.db.settings.farmGold ~= false
+    local now, gold = F.Engine.clock(), limit and F.Deals.budget() or nil
+    local stocks, best = K.stocks(people), {}
+    for _, v in ipairs(P.allVisits()) do
+        best[v.who.npc] = v
+    end
+    for _, who in ipairs(people) do
+        local stock = stocks[who.npc]
+        -- What only another addon names is known for its best merchant alone.
+        for _, o in ipairs(best[who.npc] and best[who.npc].offers or {}) do
+            stock[o.item] = stock[o.item] or o.seller
+        end
+        local v = stand(who, stock, answer, now, gold)
+        table.sort(v.offers, byWindow)
+        table.sort(v.left, byWindow)
+        weigh(v, purse())
+        v.worth = v.worth or v.sum >= K.least()
+        stands[who.npc] = v
+    end
+end
+
+-- What these merchants have: { [npc] = visit }, or nil before the first answer. It is worked out when somebody asks,
+-- because a zone has forty of them and the world a thousand.
+function P.stands(people)
+    local stands = once("stands", function()
+        return {}
+    end, K.version)
+    local new = {}
+    for _, who in ipairs(stands and people or {}) do
+        if not stands[who.npc] then
+            new[#new + 1] = who
+        end
+    end
+    if new[1] then
+        F.Data.reading(addStands, stands, #new == #people and people or new, P.answer())
+    end
+    return stands
+end
+
+function P.standOf(npc)
+    local who = K.person(npc)
+    local stands = who and P.stands({ who })
+    return stands and stands[npc] or nil
+end
+
+-- The same where something can be bought.
+function P.visitOf(npc)
+    local v = P.standOf(npc)
+    return v and v.offers[1] and v or nil
+end
+
+-- Of the merchants that are worth the way those a round needs: a good of several merchants is bought at one of them, so
+-- the next comes along only if what is left still pays for him. Who brings the most goes first.
+function P.round(visits)
+    local left, out, rest = {}, {}, {}
+    for i, v in ipairs(visits) do
+        rest[i] = v
+    end
+    local function worth(v)
+        local sum, firm = 0, 0
+        for _, o in ipairs(v.offers) do
+            local n = K.amount(left[o.item] or o.want, o.qty, K.lot(o.item))
+            local money = o.shop and n > 0 and K.least() or o.gain * n
+            sum, firm = sum + money, firm + money * (WEIGHT[o.state] or 0)
+        end
+        return sum, firm
+    end
+    while rest[1] do
+        local at, most = nil, -1
+        for i, v in ipairs(rest) do
+            local sum, firm = worth(v)
+            if sum >= K.least() and firm > most then
+                at, most = i, firm
+            end
+        end
+        if not at then
+            break
+        end
+        local v = table.remove(rest, at)
+        for _, o in ipairs(v.offers) do
+            left[o.item] = (left[o.item] or o.want) - K.amount(left[o.item] or o.want, o.qty, K.lot(o.item))
+        end
+        out[#out + 1] = v
+    end
+    return out
 end
 
 -- Goods too far for the player's time, as a zone that far says it in Gather.
@@ -905,8 +1026,6 @@ end
 -- The trip
 -- The order that brings the most in the player's time: merchants on the way to the zone, the loop, the auction
 -- house, and the merchants around it. Only what is known to be there is promised.
-local WEIGHT = { ["in"] = 1, one = 1, told = 0.5, new = 0.25 }
-
 local function trip(answer, row)
     local best = row
     for _, r in ipairs(not best and P.gatherRows() or {}) do
@@ -1048,10 +1167,11 @@ function P.startVisit(npc)
     return visit and Farm.toMerchant(stopOf(visit))
 end
 
--- A merchant on the player's route, with what to ask him for now.
-function P.errand(npc)
-    local visit = P.visitOf(npc)
-    if visit then
+-- A merchant on the player's route, with what to ask him for now. `visit`: his goods, where those before him on the way
+-- have some of them already.
+function P.errand(npc, visit)
+    visit = visit or P.visitOf(npc)
+    if visit and visit.offers[1] then
         return stopOf(visit)
     end
     local who = F.FarmStock.person(npc)
@@ -1069,16 +1189,38 @@ function P.errand(npc)
     }
 end
 
+-- The same for all merchants of a way, in its order: what was asked for at the first is not asked for at the second, and
+-- the gold is spent once.
+function P.errands(stops)
+    local out, left, gold, people = {}, {}, purse(), {}
+    for _, stop in ipairs(stops) do
+        people[#people + 1] = K.person(stop.npc)
+    end
+    P.stands(people)
+    for i, stop in ipairs(stops) do
+        local visit, list = P.visitOf(stop.npc), {}
+        for _, o in ipairs(visit and visit.offers or {}) do
+            local qty = K.amount(left[o.item] or o.want, o.qty, K.lot(o.item))
+            if qty > 0 then
+                list[#list + 1] = { item = o.item, qty = qty, want = o.want, price = o.price, gain = o.gain }
+            end
+        end
+        local buy
+        buy, gold = P.afford(list, gold)
+        for _, o in ipairs(buy) do
+            left[o.item] = (left[o.item] or o.want) - o.qty
+        end
+        out[i] = P.errand(stop.npc, { who = visit and visit.who, offers = list, buy = buy })
+    end
+    return out
+end
+
 -- Starts a run on the player's own route. One through merchants alone leads to each of them once.
 function P.startRoute()
     local stops, minutes = T.route(), P.time()
     local what = T.routeWhat(stops)
     if what == "shop" then
-        local buy = {}
-        for i, stop in ipairs(stops) do
-            buy[i] = P.errand(stop.npc)
-        end
-        return Farm.start({ map = stops[1].map, what = what, buy = buy })
+        return Farm.start({ map = stops[1].map, what = what, buy = P.errands(stops) })
     elseif stops[2] then
         local goal = { map = stops[1].map, what = what, way = T.packRoute(stops) }
         return Farm.start(goal, minutes > 0 and minutes * 60 or nil)

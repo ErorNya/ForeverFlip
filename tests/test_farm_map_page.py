@@ -384,7 +384,7 @@ class MerchantTests(unittest.TestCase):
         for _,l in ipairs(card.lines) do cost=l[1]=='Cost' and l[2] or cost profit=l[1]=='Profit' and l[2] or profit end
         V.showMap(1429,'vendor',{npc=s.npc}) local side=page().side
         assert(side[9][2]==cost and side[11][2]==profit,side[9][2]..' '..side[11][2])
-        local none=V.shopCard(idle()) assert(none.lines[1][1]=='Nothing here pays now.' and not none.hint)
+        local none=V.shopCard(idle()) assert(none.lines[1][1]=='Nothing known here pays now.' and not none.hint)
         ''')
 
     def test_a_click_opens_the_merchant_and_a_run_to_him(self):

@@ -297,6 +297,7 @@ No migration was needed: the table is made on the first use, and an older versio
 | `names`, `objects` | Which material a vein or plant is, by its name in the client's language and by its number. |
 | `kinds`, `called` | Ore and herbs outside the bundled lists, learned from the game's item class, and the first number of each name, because a quality is a number of its own. |
 | `npcs`, `boxes` | Where merchants, mailboxes and auction houses the player used stand. |
+| `opened` | When the whole window of a merchant was last read. For 30 days the map then calls him idle without a doubt. |
 | `flights`, `speed` | Seconds of each flight taken, and each character's own speed on the ground. |
 | `told` | `told[scope][npc]` = what other players reported of a shelf in the last two days: item, units, time and how many players said it. No names. |
 
