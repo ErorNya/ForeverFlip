@@ -145,8 +145,9 @@ The maintainer gave the word to build the whole plan on 31 December, without Gat
 - **Build route** on the Map page, asked for on 2 January: one button lays the player's own route through the zone by what Places shows (`FarmView.build`, `FarmTrip.through`). Only merchants with goods that
   pay are taken, each is visited once in a run (`run.asked`), and a route of merchants alone runs as `what = "shop"`. Installed in both games on 2 January at 13:04, not checked in the game (T374 to T377).
 - The map and a merchant's window judged his goods by two rules, seen on 2 January at Landria in Darnassus: idle on the map, three goods in her window. One rule serves both since then (`FarmStock.judge`), each
-  merchant has all of his goods on the map (`FarmPlan.stands`), and `tests/test_farm_same_goods.py` compares the two for every merchant of five zones. Her Serrated Knife (287063) came with a hotfix after the list was made, so only
-  an opened window tells of such goods. Installed in both games on 2 January at 14:01, not checked in the game (T386 to T389).
+  merchant has all of his goods on the map (`FarmPlan.stands`), and `tests/test_farm_same_goods.py` compares the two for every merchant of WoW Forever and Retail, for both sides, before and after a visit. Her Serrated Knife (287063) came with a hotfix after the list was made, so only
+  an opened window tells of such goods. How many pieces he sells at once is remembered from his window too, for goods the list does not have.
+  Installed in both games on 2 January at 14:09, not checked in the game (T386 to T389).
 - A second review on 2 January went through Farm in the addon and in Sync. It found 23 mistakes, fixed with a test for each.
   Installed in both games on 2 January at 12:29, with a Sync built from the same sources. Not checked in the game (T370 to T373).
   - Runs, mailboxes, auction houses and merchants met are kept for the account. They now know whose they are: a run belongs to one character, the rest to one side, and a neutral auction house is not saved.

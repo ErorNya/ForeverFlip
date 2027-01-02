@@ -29,6 +29,7 @@ local LISTS = {
     "objects",
     "npcs",
     "opened",
+    "lots",
     "kinds",
     "called",
     "held",

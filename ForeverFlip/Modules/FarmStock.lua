@@ -184,10 +184,16 @@ local function each(g, seller)
 end
 K.each = each
 
--- How many pieces he sells at once.
-function K.lot(item)
+-- How many pieces a merchant sells at once: as the last window had it, else by the list. The game keeps it for the
+-- item, whoever sells it.
+local function listedLot(item)
     local lots = F.Static.traders and F.Static.traders.lots
     return lots and lots[item] or 1
+end
+
+function K.lot(item)
+    local seen = F.db.farm and F.db.farm.lots
+    return seen and seen[item] or listedLot(item)
 end
 
 -- The full price of what a merchant of the player's side never runs out of.
@@ -382,6 +388,9 @@ function K.learn(npc, name, rows, whole, now)
     local shown, listed = {}, K.listed(npc)
     for _, row in ipairs(rows) do
         there[row.id] = true
+        if row.lot then
+            Farm.saved().lots[row.id] = row.lot ~= listedLot(row.id) and row.lot or nil
+        end
         local old, line = list[row.id], listed[row.id]
         -- What the list vouches for needs no room of its own until it pays. All the rest is kept, also what brings
         -- nothing today: its price may rise, and then the map has to know who sells it.

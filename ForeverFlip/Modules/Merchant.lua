@@ -704,8 +704,8 @@ function V.watchBuyback(first)
     return booked
 end
 
--- What the open merchant sells for money: { id, price (of one), avail (pieces, -1 without a limit) }, and whether that
--- is all he has: not while a part of the window is still loading or hidden by its filter.
+-- What the open merchant sells for money: { id, price (of one), lot (pieces at once), avail (lots, -1 without a limit) },
+-- and whether that is all he has: not while a part of the window is still loading or hidden by its filter.
 function V.shelf()
     local out, n = {}, F.Compat.merchantCount()
     local whole = n > 0 and F.Compat.merchantShowsAll()
@@ -716,7 +716,8 @@ function V.shelf()
         elseif not extended and purchasable ~= false and price > 0 then
             local id = F.Compat.merchantItemID(i)
             if id then
-                out[#out + 1] = { id = id, price = price / math.max(1, quantity or 1), avail = available or -1 }
+                local lot = math.max(1, quantity or 1)
+                out[#out + 1] = { id = id, price = price / lot, lot = lot, avail = available or -1 }
             else
                 whole = false
             end

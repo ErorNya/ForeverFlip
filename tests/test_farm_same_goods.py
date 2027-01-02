@@ -3,7 +3,8 @@ Modules/FarmView.lua, Modules/Merchant.lua)."""
 
 import unittest
 
-from farm_world import world
+from farm_world import BASE, world
+from test_addon import ADDON, load_lua, runtime
 from test_farm_map_page import MAP
 
 # Darnassus with Landria, as a player met her: her list has a bow she keeps one of and a quiver she never runs out of. The
@@ -181,24 +182,82 @@ class SameGoodsTests(unittest.TestCase):
         assert(#list==2 and sum==3 and list[2].told,sum)
         ''')
 
-    def test_all_merchants_of_five_zones_agree_with_their_windows(self):
+    def test_a_good_no_list_knows_keeps_the_lot_it_is_sold_in(self):
         city('''
-        local seed=7 local function rnd() seed=(seed*16807)%2147483647 return seed/2147483647 end
-        local ids,wrong,shops,goods={},{},0,0 for item in pairs(F.Static.traders.goods) do ids[#ids+1]=item end table.sort(ids)
-        for _,item in ipairs(ids) do local p=K.good(item).price
-            addItem(item,'Good '..item,1,'commodity')
-            if p>=1 then sells(item,math.floor(p*(0.8+rnd()*1.2)+1),({0.05,0.2,0.7,3,12})[1+math.floor(rnd()*5)]) end end
-        again()
-        for _,map in ipairs({1429,1453,1457,1439,1436}) do for _,who in ipairs(K.onMap(map)) do
-            local on,rows=say(mapped(who.npc,map)),{}
-            for item,e in pairs(K.listed(who.npc)) do local lot=K.lot(item)
-                rows[#rows+1]={id=item,price=F.Crafting.lessDiscount(K.good(item).price)*lot,quantity=lot,available=e.limit>0 and e.limit or nil} end
-            table.sort(rows,function(a,b) return a.id<b.id end) npc=who.npc merchantItems=rows
-            local seen=say(window()) shops=shops+1 goods=goods+#rows
-            if on~=seen then wrong[#wrong+1]=who.name..': map '..on..' window '..seen end
-        end end
-        assert(shops>100 and goods>500,shops..' '..goods) assert(#wrong==0,#wrong..' of '..shops..', '..tostring(wrong[1]))
+        local rows={{id=KNIFE,price=3251*5,quantity=5}} sells(KNIFE,7350,7) again() assert(K.lot(KNIFE)==1)
+        stand(LANDRIA,rows) assert(say(window())=='287063x5',say(window())) leave() again()
+        assert(K.lot(KNIFE)==5 and say(mapped())=='287063x5',say(mapped()))
+        sells(KNIFE,7350,3) again() assert(say(mapped())=='',say(mapped()))
+        sells(KNIFE,7350,7) rows[1].price,rows[1].quantity=3251,1 stand(LANDRIA,rows) leave() again()
+        assert(K.lot(KNIFE)==1 and say(mapped())=='287063x7',say(mapped()))
+        addItem(117,'Tough Jerky',1,'commodity') stand(LANDRIA,{{id=117,price=100,quantity=5}}) leave() assert(next(F.db.farm.lots)==nil,'the list has this one')
         ''')
+
+
+# Every merchant of the game for one side, with made-up prices, bags, gold and a shopping list. The map's goods are
+# compared with his window's twice: as the list has him, then after one visit where he also sold something new and something
+# the list has for others only.
+EVERYONE = '''
+local seed=SEED*7919+13 local function rnd() seed=(seed*16807)%2147483647 return seed/2147483647 end
+local big,slot=F.Compat.isRetail(),0 money=({6000,300000,90000000})[1+SEED%3]*(big and 1000 or 1) fire('PLAYER_MONEY')
+F.Engine.char().discounts=SEED%2==0 and {} or {x={off=10,at=now}}
+local function any(t) return t[1+math.floor(rnd()*#t)] end
+local ids,fresh={},{} for item in pairs(F.Static.traders.goods) do ids[#ids+1]=item end table.sort(ids)
+for _,item in ipairs(ids) do local p=K.good(item).price
+    addItem(item,'Good '..item,1,rnd()<0.3 and 'gear' or rnd()<0.5 and 'commodity' or nil)
+    if p>=1 then sells(item,math.floor(p*(0.8+rnd()*1.2)+1+(big and rnd()<0.3 and rnd()*400000 or 0)),any({0.05,0.2,0.7,3,12})) end
+    if rnd()<0.05 and slot<15 then slot=slot+1 putBag(0,slot,item,1+math.floor(rnd()*4)) end
+    if rnd()<0.03 then F.Shopping.add(F.AH.keyFor(item),math.floor(p*(0.5+rnd())+1),1+math.floor(rnd()*7),'Good '..item) end end
+for i=1,40 do local id,lot=990000+i,any({1,1,5,20}) fresh[i]={id=id,price=1000*lot,quantity=lot} addItem(id,'New '..id,1,'commodity')
+    sells(id,2500+math.floor(rnd()*9000)+(big and math.floor(rnd()*300000) or 0),any({0.2,0.7,3,12,40})) end
+fire('BAG_UPDATE',0) fire('BAG_UPDATE_DELAYED') run(2) again()
+local maps,all,rows,seen={},{},{},{}
+for _,line in ipairs(F.Static.traders.npcs) do local m=tonumber(line:match('^%d+ %S (%d+)')) if not seen[m] then seen[m]=true maps[#maps+1]=m end end
+local function row(item,limit) local lot=K.lot(item)
+    return {id=item,price=F.Crafting.lessDiscount(K.good(item).price)*lot,quantity=lot,available=limit>0 and limit or nil} end
+for _,map in ipairs(maps) do for _,who in ipairs(K.onMap(map)) do local r={} all[#all+1],rows[who.npc]=who,r
+    for item,e in pairs(K.listed(who.npc)) do r[#r+1]=row(item,e.limit) end table.sort(r,function(a,b) return a.id<b.id end) end end
+local function compare(when)
+    local pay,wrong=0,{}
+    for _,map in ipairs(maps) do for _,s in ipairs(V.shops(map).list) do
+        local on={} for _,o in ipairs((s.visit or {offers={}}).offers) do on[o.item]=o.qty end on=say(on)
+        npc=s.npc merchantItems=rows[s.npc] local win=say(window()) pay=pay+(win~='' and 1 or 0)
+        if on~=win then wrong[#wrong+1]=s.name..' ('..s.npc..'): map '..on..' / window '..win end end end
+    assert(#wrong==0,when..': '..#wrong..' of '..#all..' differ, '..tostring(wrong[1])) return pay end
+local pay=compare('by the list') assert(#all>250 and pay>#all/2,#all..' '..pay)
+for i,who in ipairs(all) do local r,has=rows[who.npc],{} for _,x in ipairs(r) do has[x.id]=true end
+    r[#r+1]=fresh[1+i%40] local other=any(ids) if not has[other] and K.good(other).price>=1 then r[#r+1]=row(other,2) end
+    stand(who.npc,r) leave() end
+again() assert(compare('after a visit')>pay)
+local errors=F.db.errors or {} assert(not errors[1],errors[1] and errors[1].message)
+'''
+
+
+def everyone(game, side, seed):
+    lua = runtime()
+    for name in ('Places', 'Traders'):
+        load_lua(lua, ADDON / 'Data' / f'{name}{game}.lua')
+    if game == 'Retail':
+        lua.execute('ForeverFlip.Compat.isRetail=function() return true end ForeverFlip.AH.isRetail=ForeverFlip.Compat.isRetail')
+    lua.execute(f"UnitFactionGroup=function() return '{side}','{side}' end SEED={seed}\n" + BASE + '''N=F.FarmPlan;V=F.FarmView
+function ready() for _=1,20000 do if N.answer() and not N.working() then return end run(0.05) end error('no answer') end
+''' + CITY + EVERYONE)
+
+
+class EveryMerchantTests(unittest.TestCase):
+    """No merchant is a special case: all of both games, for both sides."""
+
+    def test_forever_alliance(self):
+        everyone('Forever', 'Alliance', 1)
+
+    def test_forever_horde(self):
+        everyone('Forever', 'Horde', 2)
+
+    def test_retail_alliance(self):
+        everyone('Retail', 'Alliance', 4)
+
+    def test_retail_horde(self):
+        everyone('Retail', 'Horde', 5)
 
 
 if __name__ == '__main__':
