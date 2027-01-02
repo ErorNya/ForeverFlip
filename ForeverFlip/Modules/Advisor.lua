@@ -34,8 +34,8 @@ end
 A.CACHE_SECONDS = 30
 local cache = {}
 A.cache = cache
--- Between-houses is also event driven.  A page may use the last completed rows, but it does not
--- start a realm-wide comparison merely because it was opened or a price-age timer elapsed.
+-- Between-houses is also event driven.  A page may use the last completed rows, and it starts a
+-- realm-wide comparison only when a full scan came since (Analytics.opened), never by a price-age timer.
 local housesPending
 -- Whether the list kept under `name` still stands, and what it must match.
 local function kept(name, seconds)
@@ -1104,6 +1104,9 @@ function A.onShared(scope, site)
 end
 
 function A.onSettingsChanged()
+    if F.Analytics.due("houses") then
+        return -- its page compares with the new settings
+    end
     if A.housesJob or cache.houses and cache.houses.scope == F.Engine.scope() then
         return A.requestHouses("settings")
     end
@@ -1118,7 +1121,7 @@ function A.housesStatus()
     return {
         calculated = c ~= nil,
         working = A.housesJob ~= nil and A.housesJob.here == scope,
-        pending = housesPending ~= nil and housesPending.scope == scope,
+        pending = housesPending ~= nil and housesPending.scope == scope or F.Analytics.due("houses"),
         at = c and c.updated,
         rows = c and #c.result[1],
     }

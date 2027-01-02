@@ -196,12 +196,14 @@ OnUpdate (every frame, Engine.update)
   Mail.step          paced mail looting
   Share.step         delayed realm-channel answers, the next shared-scan message, the scan text and its sections built in slices
   Raw.step           import shared data
-  Analytics.step     calculate market lists
+  Analytics.step     calculate market lists, which a full scan leaves to the page that shows them (Analytics.opened); before Scan.step
+                     while that page is empty (Analytics.awaited)
   UI.prepareRedraw   ways to sell the bags for Plan or My items, 4 ms a frame, while the page stays as it is; any change starts it over
   UI.sortStep        figures for sorting Deals by Sale chance or Est./day, 10 ms a frame, while the rows keep their order
-  Advisor.houses     the next Between houses comparison, in slices, while the last one shows; only changed items where Share.changesSince can name them
+  Advisor.houses     the next Between houses comparison, in slices, while the last one shows; after a full scan its page starts it; only changed items where Share.changesSince can name them
   Data.repack        pack again item records unused for 5 minutes, not in combat
-  gc.assist          help the collector after a scan, import, Check all or house comparison, not in combat
+  gc.assist          help the collector during and after a scan, after an import, Check all or house comparison, not in combat;
+                     runs before the jobs, which would leave it no time
   Advisor.tick       refresh bag advice when due
   Crafting.learn     scheduled recipe updates
   Crafting.settle    Retail crafts whose results came half a second ago
@@ -289,8 +291,8 @@ sales tables stay open until the deals are shown, then `Scan.step` packs them fo
 between work units and use count limits when the profiler is unavailable.
 `Engine.paceFrame` sets the shared background budget from the recent frame time: a quarter of
 the frame (`Engine.BACKGROUND_SHARE`), so 1.6 ms at 160 FPS and 4.2 ms at 60. While a full scan is
-read at the auction house, or the houses are compared for a page that has no rows yet (`Advisor.housesJob.waited`),
-the share is 1.5 (`Engine.WAITED_SHARE`). That comparison also runs before the scan's step, which would leave it no time. In combat the budget is at most
+read at the auction house the share is 0.6 (`Engine.SCAN_SHARE`). While the houses are compared or the market lists worked out for a page that has no rows yet
+(`Advisor.housesJob.waited`, `Analytics.awaited`), it is 1.5 (`Engine.WAITED_SHARE`). That job also runs before the scan's step, which would leave it no time. In combat the budget is at most
 2 ms. An import of prices gets a tenth (`Engine.AWAY_SHARE`) while the auction house and the window are closed. Over both stands a limit for slow frames: 12 ms at 40 FPS or more, half at 20 FPS, never
 under 3 ms. It drops in the first slow frame and climbs back 1 ms a frame. A frame that is long only because of the game's own frame limit
 (`Compat.frameLimits`, for example 8 FPS in the background) is not a slow one: after three such frames (`Engine.capped`) the

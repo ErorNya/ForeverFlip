@@ -1129,6 +1129,8 @@ function UI.buildOverview(p)
             end
             if col.pending then
                 return label:GetText(), L("Comparing auction houses…")
+            elseif col.unknown then
+                return label:GetText(), L("Not calculated yet")
             end
             local caption = label:GetText() .. "    " .. U.money(col.profit or 0)
             if o.purchased then
@@ -1203,8 +1205,10 @@ local function strategyTotals(days, purchased)
     if F.Scan.last then
         add("craft", F.Crafting.profitableTotals())
     end
-    local routes, plan = UI.transferOffers()
-    if not plan and F.Advisor.housesJob then
+    local routes, plan, due = UI.transferOffers()
+    if due then
+        byId.transfer = { unknown = true }
+    elseif not plan and F.Advisor.housesJob then
         byId.transfer = { pending = true }
     end
     for _, row in ipairs(routes) do
@@ -1563,7 +1567,7 @@ local function paintStrategies(o, days)
     local high, low = 0, 0
     for _, col in ipairs(o.strategies) do
         local entry = byId[col.id] or {}
-        col.pending = entry.pending
+        col.pending, col.unknown = entry.pending, entry.unknown
         col.profit, col.count = entry.profit or 0, entry.count or 0
         col.sold, col.qty = entry.sold or 0, entry.qty or 0
         high, low = math.max(high, col.profit), math.min(low, col.profit)
@@ -1589,7 +1593,7 @@ local function paintStrategies(o, days)
         col.value:SetTextColor(colour[1], colour[2], colour[3])
         col.value:SetText(
             col.pending and "…"
-                or col.id == "level" and not o.purchased and "—"
+                or (col.unknown or col.id == "level" and not o.purchased) and "—"
                 or overviewMoney(col.value, profit, each + between - 4)
         )
         col.target:SetPoint("BOTTOM", card, "BOTTOMLEFT", x, 8)
@@ -1818,6 +1822,9 @@ end
 refreshMarket = function(days)
     for id, b in pairs(UI.viewButtons) do
         b.choose(id == UI.marketView)
+    end
+    if UI.marketView ~= "results" and UI.marketView ~= "strategies" then
+        F.Analytics.opened("market")
     end
     local analytics = F.Analytics.status()
     UI.marketRefresh:SetEnabled(not analytics.working)

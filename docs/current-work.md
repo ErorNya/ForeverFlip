@@ -78,6 +78,26 @@ Four reports two players made on Discord on 31 December. The maintainer asked to
   session still has a frame of 28 ms, because it also counts the other Advisor pages. Redraws after the player's own click work as before, in one frame. Not checked in
   the game. T360 to T363 and T367 are taken by `ff-farm`.
 
+- A full scan took 56% of the processor time and 684 MB (T368), the maintainer's screenshot of 2 January 2027. Replayed outside the game with their save and a
+  recorded list of 373,870 auctions. The help for the collector came after the other jobs of the frame, which left it no time, so it began about a minute late.
+  It comes first now, also during the scan. The scan gets 0.6 of the game's own frame instead of 1.5 (`Engine.SCAN_SHARE`). The deals and records
+  of the two versions were identical. Not checked in the game.
+
+  | Replay at about the speed of the game | Before | Now |
+  |---|---|---|
+  | Most memory | 785 MB | 600 MB |
+  | Time over 600 MB | 48 s | 0 s |
+  | Frames a second while the deals are worked out | 48 | 74 |
+  | Deals on screen, counted from the click | 89 s | 118 s |
+  | All work of the scan and the two minutes after it | 21.3 s | 23.5 s |
+
+  Analytics and Between houses were worked out again after every scan, opened or not. At the maintainer's word they now start when their page is opened after a
+  scan (T369), which changes the rule of T204. In the same replay, run side by side, the work fell from 21.6 s to 16.2. The first rows of either page come after 14 to 16
+  seconds at about 47 frames a second. The market lists would have taken 42 to 52 at the old pace, so an empty page gets the share the houses had (`Analytics.awaited`).
+  The 250 rows of the market lists were the same as before. Of 299 trips 293 were: Est./day of a trip moves a few percent between two comparisons of the same data, also in the
+  old version, and six stood at the limit of one sale a day. Why it moves was not looked into. All, Overview and the menu show no trips from before the scan.
+  Merged by hand into the Farm build and installed in both games on 2 January 2027. Not checked in the game (T368, T369).
+
 ### From the study of nine auction videos
 
 The maintainer approved the plan of 31 December (`docs/plans/ff-videos-plan-2026-12-31.md` in the workspace, outside this repository), and it was built the same day on the
@@ -294,7 +314,7 @@ The maintainer published the first beta on 26 December, the second on 28 Decembe
   bids, posting prices and the history stay. Not checked in the game, above all the exit: the game has to tell it from a change of character.
 - Scans are sent only on a click (T203). `shareAuto` does nothing any more, and the realm channel offers a scan only after **Server**. A player who joins gets no
   scan by themselves from this version, only from 0x38 and older. Not checked in the game.
-- The market report and Between houses are built after a full scan or **Update from history**, and a quick scan updates the prices it confirmed (T204). They do not
+- The market report and Between houses are built when their page is opened after a full scan (T369), or by **Update from history**, and a quick scan updates the prices it confirmed (T204). They do not
   outlive a `/reload`. Not checked in the game.
 - No timer checks deals (T205). `autoVerify` does nothing any more. The check of an old list (`Deals.quickCheck`) and the `auto` source of a search are gone
   since 28 December, because only tests still called them. Not checked in the game.
@@ -648,7 +668,7 @@ copy, and its first section lists what was done and what was not. The offline te
   logout, both in the simulator. If either shows in the game, let `restPass` wait a few minutes first.
 - The hourly file itself is the next step for the import: the site could send only what changed. That needs a deploy.
 - The background share is a quarter of the frame, and 1.5 of the game's own frame while a full scan is read (0.6 before
-  23 December). If the frame rate drops too far during a scan, lower `Engine.WAITED_SHARE`.
+  23 December). Since 2 January 2027 a scan gets 0.6 again (`Engine.SCAN_SHARE`, T368). To see the deals sooner at a lower frame rate, raise it.
 - A player reported a drop from 160 to 65 frames a second. The old 12 ms limit fits that, but there is no trace from
   that player. Ask for `/ff trace cpu` after the update.
 

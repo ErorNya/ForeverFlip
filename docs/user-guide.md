@@ -168,7 +168,9 @@ reverses the route before you start a trip, and **Houses** opens the Advisor's c
 unless shared data newer than your scans covers them.
 
 **Update from history** here and in **Advisor → Houses** compares saved prices without asking
-the auction house for new ones. The comparison lasts until you log out or reload the interface.
+the auction house for new ones. After a full scan the houses are compared when you open either page, and a large
+house takes about 15 seconds. Until then **All** and the number beside the tab leave its trips out. The comparison
+lasts until you log out or reload the interface.
 
 1. **Add to list.** The trip's items become shopping deals at the house you buy in.
 2. There, press **Check prices** and buy the deals.
@@ -845,8 +847,8 @@ Under the figures:
 - **Profit by strategy**: **Current deals** shows what the offers of each strategy would bring now,
   **Purchased lots** what the lots you bought in the period turned into. Click a strategy to open it.
 
-Open **Analytics → By item → Market** for the current auction house. A full scan builds the lists
-and a quick scan updates items whose prices it confirms. After logging in or reloading the interface,
+Open **Analytics → By item → Market** for the current auction house. The lists are worked out when you first
+open it after a full scan, and a quick scan updates items whose prices it confirms. After logging in or reloading the interface,
 press **Update from history** to build the lists from saved prices without a new scan.
 Hover a list's name to see what you can do with it.
 

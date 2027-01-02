@@ -805,13 +805,15 @@ E.BACKGROUND_MS = 12
 -- Background work takes a share of the frame, whatever the frame rate. The limit was 12 ms at 40
 -- FPS and above, and at 160 FPS, where a frame is 6 ms, that made 55 of it. A quarter of the frame
 -- leaves 160 FPS at about 128 and 60 FPS at 48. The share is counted against the game's own part of
--- the frame. What the player waits for, reading a full scan or comparing the houses for a page, gets
--- E.WAITED_SHARE: 1.5 is 60% of the whole frame, and 160 FPS becomes about 65 while it runs. With
--- 0.6 (38%) a house of 338,000 auctions took over two minutes. Below 40 FPS the limit shrinks with the frame rate
+-- the frame. A page that has no rows until the houses are compared or the market lists are worked out gets
+-- E.WAITED_SHARE: 1.5 is 60% of the whole frame. A full scan had the same, and the game fell to 48 FPS for half a minute while the deals
+-- were worked out. With E.SCAN_SHARE, 0.6 or 38%, it keeps about 74, and the deals come 27 seconds later
+-- on a house of 374,000 auctions. Below 40 FPS the limit shrinks with the frame rate
 -- (half of 12 ms at 20 FPS), never under 3 ms so scans and item loads still finish. It drops in
 -- the first slow frame and climbs back 1 ms a frame as the frame rate recovers.
 E.BACKGROUND_SHARE = 0.25
 E.WAITED_SHARE = 1.5
+E.SCAN_SHARE = 0.6
 -- Away from the auction house with the window closed nobody waits for the new prices: their import and
 -- the packing after it (E.restPass) take a tenth of the frame, for longer.
 E.AWAY_SHARE = 0.1
@@ -906,7 +908,10 @@ end
 -- each scan, import, Check all or comparison of the houses, and none for what another addon leaves behind.
 -- E.restPass and a scan that packed or dropped its rows give up tens of megabytes at once and ask for
 -- their cycle whatever the growth ("rest"). At 150 MB of growth, 95 MB stayed for minutes after a scan.
-E.GC_GROWTH = 64 * 1024 -- KB
+-- The steps come before the jobs of the frame, also while a scan runs: after them no time was left, the
+-- help began a minute late, and a house of 374,000 auctions reached 785 MB instead of 600. Each cycle
+-- walks all of the memory, so 64 MB of growth cost half as much time again for about 40 MB less.
+E.GC_GROWTH = 128 * 1024 -- KB
 E.GC_MS = 1.5
 E.GC_STEP = 64
 local gc = {}
@@ -2488,6 +2493,18 @@ local function restAtHouse(now)
     rest.on = rest.due and rest.on
 end
 
+-- Jobs that neither the packing of idle records nor the collector's help may run beside.
+local function handsFull()
+    return F.Scan.rebuilding()
+        or F.Scan.repricing
+        or F.Raw.job
+        or F.Trade.busy()
+        or F.Trade.postingNow()
+        or F.Mail.job
+        or F.Shopping.importing
+        or F.Shopping.lookup
+end
+
 -- Read each queue just before its turn, since earlier jobs can wake later ones in the same frame.
 -- Idle services skip the timers, trace counters and protected call in part().
 local function runDue(dev, due, name, fn, ...)
@@ -2629,20 +2646,30 @@ function E.update(elapsed)
     local budget = E.backgroundMs
     local away = rest.due and not open and not onScreen()
     local awaited = F.Advisor.housesJob and F.Advisor.housesJob.waited and not navigating
+    local lists = not navigating and F.Analytics.awaited()
     if away then
         budget = frameShare(E.AWAY_SHARE)
-    elseif open and F.Scan.reading() or awaited then
+    elseif awaited or lists then
         budget = frameShare(E.WAITED_SHARE)
+    elseif open and F.Scan.reading() then
+        budget = frameShare(E.SCAN_SHARE)
     end
     if navigating or fighting then
         budget = math.min(E.backgroundMs, budget, 2)
     end
     workUntil = debugprofilestop and debugprofilestop() + budget
     pickLate()
+    if not navigating and not fighting and (gc.on or now - (gc.checked or 0) >= 1) and not handsFull() then
+        local idle = not open and not onScreen()
+        part(dev, "gc.assist", E.collectStep, now, E.maintenanceSlice(E.GC_MS, idle))
+    end
     -- Before the scan's step: packing its items after a full scan takes the whole share for a minute
-    -- or more, and Between houses has no rows until the houses are compared.
+    -- or more, and Between houses has no rows until the houses are compared. The market lists likewise.
     if awaited then
         part(dev, "Advisor.houses", F.Advisor.housesStep)
+    end
+    if lists then
+        part(dev, "Analytics.step", F.Analytics.step)
     end
     runDue(dev, F.Scan.stepDue(), "Scan.step", F.Scan.step)
     hearReplicate()
@@ -2672,7 +2699,7 @@ function E.update(elapsed)
         part(dev, "Raw.step", F.Raw.step)
     end
     -- These two reports can wait a few frames. Trade replies and scan progress still run above.
-    if not navigating then
+    if not navigating and not lists then
         runDue(dev, F.Analytics.stepDue(), "Analytics.step", F.Analytics.step)
     end
     if not awaited and F.Advisor.housesJob and not F.Advisor.pauseHouses() and not navigating then
@@ -2680,17 +2707,7 @@ function E.update(elapsed)
     end
     -- Item records read back are packed again once unused (Data.repackStep): four times a second,
     -- at most 2 ms each time, never while a job that spans frames may hold one of their tables.
-    local jobs = navigating
-        or F.Scan.busy()
-        or F.Scan.rebuilding()
-        or F.Scan.repricing
-        or F.Scan.packing()
-        or F.Raw.job
-        or F.Trade.busy()
-        or F.Trade.postingNow()
-        or F.Mail.job
-        or F.Shopping.importing
-        or F.Shopping.lookup
+    local jobs = navigating or F.Scan.busy() or F.Scan.packing() or handsFull()
     -- A pass that packed nothing means the records are quiet; the next one waits a second, because
     -- an idle session spent a millisecond a frame sweeping 58,000 records for six packs a minute.
     -- Neither it nor the collector's help runs in combat: both can wait, and a fight cannot.
@@ -2717,16 +2734,6 @@ function E.update(elapsed)
     then
         E.repackAt = now
         part(dev, "Data.repack", E.repackPass, F.db, 400, nil, E.maintenanceSlice(2))
-    end
-    -- Not while a scan or an import makes its garbage: the collector keeps its own pace then.
-    if
-        not jobs
-        and not fighting
-        and (gc.on or now - (gc.checked or 0) >= 1)
-        and (not workUntil or debugprofilestop() < workUntil)
-    then
-        local idle = not open and not onScreen()
-        part(dev, "gc.assist", E.collectStep, now, E.maintenanceSlice(E.GC_MS, idle))
     end
     if F.UI and F.UI.forecastJob and not F.UI.pendingMenu and not F.Trade.busy() and not F.Trade.postingNow() then
         -- A step job: it keeps its own 1 ms budget and still gets a turn when a scan has used the

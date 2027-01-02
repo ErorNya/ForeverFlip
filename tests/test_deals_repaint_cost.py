@@ -83,14 +83,17 @@ class DealsRepaintCostTests(unittest.TestCase):
         assert(not plan and not A.housesJob, 'a paused comparison has no count yet')
         fire('REPLICATE_ITEM_LIST_UPDATE')
         while F.Scan.busy() do F.Scan.step() end
-        assert(A.housesJob and A.housesJob ~= job, 'the comparison resumes after the scan')
+        assert(not A.housesJob, 'no page shows it')
+        UI.show('transfer')
+        assert(A.housesJob and A.housesJob ~= job, 'the comparison resumes for its page')
         while A.housesJob do A.housesStep() end
         local cached = A.houses()
         assert(cached and not A.housesJob)
         F.Scan.last.at = F.Scan.last.at + 1
         assert(A.houses('count') == cached and not A.housesJob, 'the badge only reads the last comparison')
         F.Analytics.onFullScan(home)
-        assert(A.houses('count') == cached and A.housesJob, 'a successful scan starts the next comparison')
+        UI.refresh()
+        assert(A.houses('count') == cached and A.housesJob, 'an open page starts the next comparison after a scan')
         """)
 
     def test_an_open_page_gets_its_rows_while_the_scan_is_still_packed(self):
@@ -256,6 +259,7 @@ class DealsRepaintCostTests(unittest.TestCase):
             F.db.markets[scope].history['c:10'] = F.db.markets[scope].history['c:10'] or {}
         end
         F.Advisor.houses = function() return {} end
+        F.Analytics.opened('houses') -- the page was opened since the scan, so All and the menu plan the trip
         UI.show('deals:all')
         planned = 0
         for i = 1, 20 do F.Engine.changed() UI.refresh() end

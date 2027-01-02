@@ -916,6 +916,7 @@ function refresh.gather(t)
 end
 
 function refresh.houses(t)
+    F.Analytics.opened("houses")
     local all, scopes = F.Advisor.houses("page")
     local status = F.Advisor.housesStatus()
     UI.advisorButtons.history:SetEnabled(not status.working)
@@ -1199,8 +1200,8 @@ function UI.refreshAdvisor()
     -- Compared in the background: at once it stopped the game for two to three seconds on the first
     -- visit. The count joins the menu once the rows are there (Advisor.housesStep redraws the page).
     if view ~= "houses" then
-        local rows = F.Advisor.houses("count")
-        UI.advisorCounts.houses = rows and #rows
+        local rows = not F.Analytics.due("houses") and F.Advisor.houses("count")
+        UI.advisorCounts.houses = rows and #rows or nil
     end
     UI.advisorCounts[view] = view == "plan" and UI.advisorPlanCount or t.count
     if view == "houses" and not F.Advisor.housesStatus().calculated then

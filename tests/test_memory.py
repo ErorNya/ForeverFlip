@@ -186,6 +186,47 @@ class CollectorAssistTests(unittest.TestCase):
         assert(steps == 160, steps)
         """)
 
+    def test_the_collector_gets_its_turn_while_a_scan_fills_the_frame(self):
+        run("""
+        local F = ForeverFlip
+        local E, S = F.Engine, F.Scan
+        local ticks, turns = 0, 0
+        debugprofilestop = function() return ticks end
+        E.collectStep = function() turns = turns + 1 end
+        -- A scan's step, and the lists worked out after it, take all the time the frame gives them.
+        local function fill() ticks = ticks + 100 end
+        S.stepDue, S.step = function() return true end, fill
+        for _, state in ipairs({ 'busy', 'packing', 'rebuilding' }) do
+            local real = S[state]
+            S[state] = function() return true end
+            turns = 0
+            for _ = 1, 30 do now = now + 0.1 E.update(0.1) end
+            if state == 'rebuilding' then
+                assert(turns == 0, 'a rebuild keeps the collector out: ' .. turns)
+            else
+                assert(turns >= 2, state .. ' left the collector no turn: ' .. turns)
+            end
+            S[state] = real
+        end
+        turns = 0
+        for _ = 1, 30 do now = now + 0.1 E.update(0.1) end
+        assert(turns >= 2, 'the work after a scan left the collector no turn: ' .. turns)
+        """)
+
+    def test_a_scan_leaves_most_of_the_frame_to_the_game(self):
+        run("""
+        local F = ForeverFlip
+        local E, S = F.Engine, F.Scan
+        local ticks, given = 0, nil
+        debugprofilestop = function() return ticks end
+        E.collectStep, E.interacting = function() end, function() return false end
+        F.AH.isOpen, S.reading = function() return true end, function() return true end
+        S.stepDue, S.step = function() return true end, function() given = E.workSlice(100) end
+        for _ = 1, 60 do now = now + 0.01 E.update(0.01) end
+        assert(given >= 5 and given <= 6.5, 'of a frame of 10 ms the scan got ' .. tostring(given))
+        """)
+
+
 class PooledDayTests(unittest.TestCase):
     def test_in_place_days_read_the_same_reuse_tables_and_spare_recent_ones(self):
         run("""

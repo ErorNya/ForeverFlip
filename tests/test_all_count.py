@@ -31,6 +31,8 @@ class AllCountTests(unittest.TestCase):
     def test_the_menu_and_the_tabs_say_how_much_waits_on_them(self):
         run(SETUP + """local F, UI = ForeverFlip, ForeverFlip.UI
         fullScan()
+        F.Analytics.opened('houses')
+        while F.Advisor.housesJob do F.Advisor.housesStep() end
         F.Trade.unanswered = function() return 2 end
         F.Shopping.add('c:10', 1e6)
         UI.attach()

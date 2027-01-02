@@ -511,9 +511,13 @@ end
 --   gaps:     today's cheapest far below the usual price, weighted by how much sells
 --   falling:  usual price dropped most against the 5-day average (possible buys)
 --   rising:   usual price rose most (possible sells of own stock)
--- Only a scan or an explicit refresh starts a job. The previous report stays on
--- screen until the next calculation finishes, even when shared prices arrive.
+-- Only the page after a full scan (A.opened), a quick scan or an explicit refresh starts a job. The previous
+-- report stays on screen until the next calculation finishes, even when shared prices arrive.
 local cache, building, pending, fullPending
+-- The houses whose last full scan a report has yet to take in, each with the prices quick scans confirmed since.
+-- Worked out after every scan, the market lists and Between houses took a quarter of its time, and most
+-- scans end with neither page open.
+local waiting = { market = {}, houses = {} }
 
 -- `lastAt`: the time of the last complete full scan, which every item it listed carries as
 -- h.scan.at (Market.recordFlow); nil when there is none to tell.
@@ -795,10 +799,17 @@ function A.stepDue()
     return building ~= nil and not F.Scan.busy() and not F.Raw.importing()
 end
 
+-- Whether a page has no market lists to show until this job ends (A.opened).
+function A.awaited()
+    return building ~= nil and building.waited == true and A.stepDue()
+end
+
+A.WAITED_MS = 12 -- of a frame for such a page, as Advisor.HOUSES_WAITED_MS
 function A.step()
     if A.stepDue() then
         local busy = F.Sniper.quick or #F.Sniper.backlog > 0
-        A.build(F.Share.budget(busy and 1 or 2, busy and 40 or 80, 4))
+        local ms = building.waited and A.WAITED_MS or busy and 1 or 2
+        A.build(F.Share.budget(ms, busy and 40 or 80, 4))
     end
 end
 
@@ -813,23 +824,84 @@ A.market = marketReport
 function A.refresh(reason, at)
     reason = reason or "manual"
     pending, fullPending = nil, nil
-    F.Advisor.requestHouses(reason)
+    local scope = F.Engine.scope()
+    waiting.market[scope] = nil
+    if F.Advisor.requestHouses(reason) then
+        waiting.houses[scope] = nil
+    end
     return begin(reason, at)
 end
 
 function A.onFullScan(scope)
-    if scope and scope ~= F.Engine.scope() then
+    local here = F.Engine.scope()
+    if scope and scope ~= here then
         return false
     end
-    return A.refresh("full scan")
+    building = nil -- of the prices before this scan
+    waiting.market[here], waiting.houses[here] = {}, {}
+    F.Engine.changed()
+    return true
+end
+
+-- Whether a full scan of this house is newer than the report: "market" or "houses".
+function A.due(report)
+    return waiting[report][F.Engine.scope()] ~= nil
+end
+
+-- The page has no lists to read meanwhile, so the work gets more of each frame.
+local function hurry(scope)
+    if building and building.scope == scope and not marketReport() then
+        building.waited = true
+    end
+end
+
+-- A page that shows the report calls this on every redraw. It starts the work a full scan left.
+function A.opened(report)
+    local scope = F.Engine.scope()
+    if report == "market" then
+        hurry(scope)
+    end
+    local checks = waiting[report][scope]
+    if not checks or F.Scan.busy() or F.Raw.importing() then
+        return false
+    end
+    waiting[report][scope] = nil
+    checks = next(checks) and checks
+    if report == "houses" then
+        F.Advisor.requestHouses("full scan")
+        if checks then
+            F.Advisor.requestHouses("quick scan", checks)
+        end
+        return true
+    end
+    pending, fullPending = nil, nil
+    begin("full scan")
+    building.more = checks
+    hurry(scope)
+    return true
+end
+
+-- Prices confirmed while the report waits for its page join it there.
+local function keepFor(report, scope, keys)
+    local checks = waiting[report][scope]
+    if not checks then
+        return false
+    end
+    for key, check in pairs(keys) do
+        checks[key] = check
+    end
+    return true
 end
 
 function A.onQuickConfirmed(scope, keys, replay)
     if scope ~= F.Engine.scope() or type(keys) ~= "table" or not next(keys) then
         return false
     end
-    if not replay then
+    if not replay and not keepFor("houses", scope, keys) then
         F.Advisor.requestHouses("quick scan", keys)
+    end
+    if keepFor("market", scope, keys) then
+        return true
     end
     if building and building.scope == scope then
         building.more = building.more or {}
@@ -870,7 +942,7 @@ function A.status()
     return {
         calculated = old ~= nil,
         working = working,
-        pending = pending == F.Engine.scope(),
+        pending = pending == F.Engine.scope() or A.due("market"),
         at = old and old.calculatedAt,
         reason = old and old.reason,
         items = old and old.items,

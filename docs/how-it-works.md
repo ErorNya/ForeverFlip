@@ -121,11 +121,14 @@ Items that have not appeared in a full scan for 14 days are removed from the sav
 rest of the scan, this pass over the history (and the sweep of vanished items) runs a slice per
 frame, so the end of a scan does not stall the game on a large history.
 
-Analytics and Between houses build their lists a slice per frame after a full scan or **Update from
-history**. The previous lists stay on screen until the new ones are ready. A quick scan updates an
-existing report with prices confirmed by exact searches. It can also include changes that a shared
-scan named. A site import without a list of changes waits for the next full update. Opening a page
-or reading its count starts no comparison. The reports last until logout or reload.
+Analytics and Between houses build their lists a slice per frame, when their page is first opened after
+a full scan (`Analytics.opened`) or on **Update from history**. The previous lists stay on screen until the
+new ones are ready. Until Between houses is opened after a scan, All, Overview and the menu leave its trips
+out, because they have the prices of the scan before. A quick scan updates an existing report with prices
+confirmed by exact searches, and a report that still waits for its page takes them in then. It can also include
+changes that a shared scan named. A site import without a list of changes waits for the next full update.
+Without a new scan, opening a page starts nothing, and reading its count never does. The reports last until
+logout or reload.
 
 If another addon requests a full scan, Forever Flip counts the 15-minute window from that request and reads the list once
 all of it has arrived, as it would its own: sales, prices and deals follow. With **Read other addons' full scans** off

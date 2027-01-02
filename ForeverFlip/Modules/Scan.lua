@@ -22,7 +22,7 @@ S.RECOVER_FEW = 100
 S.RECOVER_FEW_IDLE = 5
 S.PREFETCH = 400
 -- The most milliseconds a frame for reading the full scan's list, within the share of the frame it
--- may use (E.WAITED_SHARE): 6 read 200 000 auctions in about a minute at 60 frames a second.
+-- may use (E.SCAN_SHARE): 6 read 200 000 auctions in about a minute at 60 frames a second.
 -- While the player clicks or a price check is waited for, READ_SOFT_MS (a purchase: 2).
 -- The evaluation after it has the same limits, because the player waits for the deals just as much.
 S.READ_MS = 12

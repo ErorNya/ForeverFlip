@@ -230,11 +230,16 @@ local function canPlan(direction)
     return UI.section == "transfer" or a and a.history and next(a.history) and b and b.history and next(b.history)
 end
 
--- Both windows: the direction is the one chosen on the page of the window in use.
+-- Both windows: the direction is the one chosen on the page of the window in use. The third result tells that
+-- a full scan is newer than the comparison: its trips may be gone, so none is listed until the page is opened.
 function UI.common.transferOffers()
     local direction = UI.transferState and UI.transferState.direction
-    if not F.Transfer.trip() and not canPlan(direction) then
-        return {}
+    if not F.Transfer.trip() then
+        if not canPlan(direction) then
+            return {}
+        elseif F.Analytics.due("houses") then
+            return {}, nil, true
+        end
     end
     return lines(true, direction)
 end
@@ -251,11 +256,14 @@ function UI.transferCount()
     end
     if not canPlan() then
         return F.Advisor.housesStatus().calculated and 0 or nil
+    elseif F.Analytics.due("houses") then
+        return nil
     end
     return F.Transfer.offerCount(state.direction)
 end
 
 function UI.refreshTransfer()
+    F.Analytics.opened("houses")
     local list, plan = lines("page")
     local trip = F.Transfer.trip()
     if trip then

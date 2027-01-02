@@ -156,6 +156,7 @@ ForeverFlip.classicWindow(function()
     end
 
     function UI.refreshTransfer()
+        F.Analytics.opened("houses")
         local list, plan = lines()
         local trip = F.Transfer.trip()
         if trip then

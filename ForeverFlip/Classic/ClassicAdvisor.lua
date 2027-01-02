@@ -577,6 +577,7 @@ ForeverFlip.classicWindow(function()
     end
 
     function refresh.houses(t)
+        F.Analytics.opened("houses")
         local all, scopes = F.Advisor.houses("page")
         local status = F.Advisor.housesStatus()
         UI.advisorButtons.history:SetEnabled(not status.working)

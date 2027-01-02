@@ -525,6 +525,9 @@ ForeverFlip.classicWindow(function()
         for id, b in pairs(UI.viewButtons) do
             b:SetEnabled(id ~= UI.marketView)
         end
+        if UI.marketView ~= "results" and UI.marketView ~= "strategies" then
+            F.Analytics.opened("market")
+        end
         local analytics = F.Analytics.status()
         UI.marketRefresh:SetEnabled(not analytics.working)
         if UI.marketView == "results" then

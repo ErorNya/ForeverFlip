@@ -115,6 +115,7 @@ class AnalyticsListTests(unittest.TestCase):
     for i=#auctions,1,-1 do if auctions[i]==wall[1] then table.remove(auctions,i) end end
     fullScan()
     local function find(list) for _,r in ipairs(list or {}) do if r.key=='c:40' then return r end end end
+    assert(A.opened('market') and A.build())
     local m=A.market()
     assert(find(m.gaps) and find(m.gaps).cheap==50 and find(m.liquid),'listed today: a bargain that sells')
     '''
@@ -126,7 +127,7 @@ class AnalyticsListTests(unittest.TestCase):
         local before=time();fullScan()
         assert(F.Scan.last.at>=before,'the scan was used')
         assert(F.Data.market(F.db,F.Engine.scope()).history['c:40'],'kept in the history for 14 days')
-        m=A.market()
+        assert(A.opened('market') and A.build());m=A.market()
         assert(not find(m.gaps) and not find(m.liquid) and not find(m.falling) and not find(m.rising))''')
 
     def test_cheapest_today_is_not_an_earlier_days_price(self):

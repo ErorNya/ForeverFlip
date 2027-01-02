@@ -74,6 +74,13 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
   opening. Now a few items are priced each frame while the page you see stays as it is, and the whole work takes about half the time. A click still answers at once. There is also less
   work in the two minutes after a full scan. The prices, the deals and Sale chance stay the same.
 
+- **A full scan leaves more of the game's speed to you and takes less memory.** While the deals were worked out, Forever Flip used about 60% of each frame, and the Escape menu showed it
+  near 700 MB. It now uses about 40%. In a test outside the game with a real scan of 373,870 auctions the game kept 74 frames a second instead of 48, and memory reached 600 MB instead of 785
+  and came down sooner. The deals appear about half a minute later than before. They are the same deals.
+- **The market lists and Between houses are worked out when you open their page after a full scan,** because working them out after every scan took a quarter of its
+  work whether or not you looked. On a house of 373,870 auctions the first rows come after about 15 seconds. Until you open Between houses, All and Overview leave its
+  trips out and its tab has no number, since the old trips have the prices of the scan before. **Update from history** and quick scans work as before.
+
 ### Development
 
 - `tests/test_page_cost.py` counts the Lua steps and calls of a redraw of Deals, the Advisor and Buy, so a change that makes one of them dear fails a test. On a made-up house with 2,600 deals
@@ -84,6 +91,11 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 - `Trade.prepareStep` works out the ways to sell the bags 4 ms a frame before a redraw no click asked for, and 10 ms a frame between a click in the menu and the page. Any change starts it
   over, so a page never mixes the prices of two moments. On the same save with 80 kinds of items the longest frame of a redraw went from 47 to 8 ms on Plan and from 22 to 5 ms on My
   items, and the first opening from 97 to 28 ms and from 36 to 12 ms. `tests/test_prepared_prices.py` holds the limits and that the pages show what one pass shows.
+- The collector's help (`Engine.collectStep`) runs before the jobs of a frame, also during a scan, and starts at 128 MB of growth instead of 64. After the jobs it had no time left until they
+  ended. A scan gets `Engine.SCAN_SHARE`, 0.6 of the game's part of the frame, and a page that waits for the houses keeps `Engine.WAITED_SHARE`. All work of a scan and the two minutes
+  after it grew from 21.3 to 23.5 s in the simulated client, because the collector walks the memory more often.
+- `Analytics.onFullScan` only notes that a scan came. The pages call `Analytics.opened("market")` or `opened("houses")` on each redraw, which starts the job once. Prices that
+  a quick scan confirms before that join it. Without this work a scan and the two minutes after it took 16.2 s instead of 21.6 in the same replay.
 - The simulated client gives nil for an empty font string, as the game does, when a test sets `emptyIsNil`. The buy-out tests set it.
 - `Deals.advise` judges the auctions open on Buy with `Deals.evaluate` and lists nothing. `Market.flipAt`, `Market.convert`, `Market.listVerdict` and `Market.endingLead` are
   pure and have tests with figures worked out by hand.
