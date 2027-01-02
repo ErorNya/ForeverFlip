@@ -180,7 +180,7 @@ function sheet(at, left, top) {
     for (let x = 0; x < 64; x += 2) {
       const some = [get(x, y), get(x + 1, y), get(x, y + 1), get(x + 1, y + 1)].filter(Boolean).map((l) => l[0].z)
       const before = x ? level[level.length - 1] : y ? level[level.length - 32] : 0
-      const z = some.length ? quarter(some.reduce((a, b) => a + b) / some.length) : before
+      const z = some.length ? quarter(some.reduce((a, b) => a + b, 0) / some.length) : before
       high[(y / 2) * 32 + x / 2] = (z - before) & 255
       level.push(z)
     }

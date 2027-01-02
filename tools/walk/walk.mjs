@@ -468,5 +468,5 @@ if (workerData?.floors) {
     parentPort.postMessage(name)
   })
 } else if (isMainThread && process.argv[1]?.endsWith('walk.mjs')) {
-  main(...process.argv.slice(2))
+  await main(...process.argv.slice(2))
 }

@@ -48,7 +48,7 @@ function ground(b, liquids) {
   }
   if (i !== 256) throw new Error(`${i} parts in a tile`)
   const w = parts.find(([name]) => name === 'MH2O')?.[1]
-  for (let k = 0; w && k < 256; k++) {
+  for (let k = 0; k < (w ? 256 : 0); k++) {
     const layers = w.readUInt32LE(k * 12 + 4)
     const marks = w.readUInt32LE(k * 12 + 8)
     // Water marked deep tires a swimmer to death out at sea. A part without marks is deep all over.
