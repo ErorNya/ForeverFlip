@@ -167,24 +167,6 @@ local function apart(a, b)
     return sqrt(x * x + y * y)
 end
 
--- Ore or herbs at a stop of the loop: a loop of one kind says it, a loop of both looks at the places beside it.
-local mixed, beside = setmetatable({}, { __mode = "k" }), {}
-local function groupOf(map, what, stop)
-    local one = stop.group or type(what) == "number" and Farm.group(what) or what
-    if one ~= "both" then
-        return one
-    elseif not mixed[stop] then
-        local places = T.all(map)
-        if beside.places ~= places then
-            beside = { places = places, nearest = R.nearest(places) }
-        end
-        local near = beside.nearest(stop.x, stop.y)
-        mixed[stop] = near and near.group or "ore"
-    end
-    return mixed[stop]
-end
-M.groupOf = groupOf
-
 -- The part of a line inside a frame of that size: a route into the next zone leaves the map over its edge.
 local function clip(x1, y1, x2, y2, wide, high)
     local from, to, dx, dy = 0, 1, x2 - x1, y2 - y1
@@ -208,7 +190,8 @@ end
 -- The stops of a loop with the way between them; `stops` has false for one on another continent. `o`: map, what,
 -- size (of a dot), thick (of the line), x, y (units to a yard), wide, high (of the frame), at (the next stop),
 -- passed = { [index] = "1" or "0" }, route = true for the player's own, whose way back to the start is faint,
--- numbers = true to write their order on them.
+-- numbers = true to write their order on them, on a long way on every tenth. A merchant on it is a bag.
+local LONG = 30
 function M.drawLoop(draw, stops, o)
     local n = #stops
     for i = 1, n > 1 and n or 0 do
@@ -223,8 +206,9 @@ function M.drawLoop(draw, stops, o)
     for i, s in ipairs(stops) do
         local x, y = s and s.x * o.x or -1, s and s.y * o.y or -1
         local inside = x >= 0 and y >= 0 and x <= o.wide and y <= o.high
-        local colour = inside and (COLOURS[groupOf(o.map, o.what, s)] or COLOURS.ore)
-        if inside and o.numbers then
+        local group = inside and T.groupAt(o.map, o.what, s)
+        local colour = COLOURS[group] or COLOURS.ore
+        if inside and o.numbers and (n <= LONG or i == 1 or i % 10 == 0) then
             draw.dot(x, y, o.size * 2, colour, 1, 3)
             draw.dot(x, y, o.size * 1.6, COLOURS.hole, 1, 4, "disc")
             draw.word(x, y, tostring(i))
@@ -232,7 +216,8 @@ function M.drawLoop(draw, stops, o)
             draw.dot(x, y, o.size * 1.8, COLOURS.white, 1, 3)
             draw.dot(x, y, o.size * 1.3, colour, 1, 4, "disc")
         elseif inside then
-            draw.dot(x, y, o.size, colour, 1, 1)
+            local shop = group == "shop"
+            draw.dot(x, y, o.size * (shop and 1.5 or 1), colour, 1, 1, shop and "shop" or nil)
             if o.passed and o.passed[i] then
                 draw.dot(x, y, o.size * 0.5, COLOURS.hole, 1, 2, "disc")
             end
@@ -428,17 +413,32 @@ function M.tip(owner, map, spot, state, more, hint)
 end
 
 -- What a merchant has that pays, for his tooltip. `still`: on a map where a click on him does nothing.
-function M.tipShop(owner, shop, still)
+-- As a stop of a route he has its number, `title`, over his name, and `hint` says what a click does there.
+function M.tipShop(owner, shop, still, title, hint)
     local card = V.shopCard(shop)
     GameTooltip:SetOwner(owner, "ANCHOR_CURSOR")
-    GameTooltip:SetText(card.head, 1, 0.82, 0)
+    GameTooltip:SetText(title or card.head, 1, 0.82, 0)
+    if title then
+        GameTooltip:AddLine(card.head, 1, 1, 1)
+    end
     for _, line in ipairs(card.lines) do
         GameTooltip:AddDoubleLine(line[1], line[2] or "", 0.75, 0.75, 0.8, 1, 1, 1)
     end
-    if card.hint and not still then
-        GameTooltip:AddLine(card.hint, 0.56, 0.85, 0.48)
+    hint = hint or not still and card.hint
+    if hint then
+        GameTooltip:AddLine(hint, 0.56, 0.85, 0.48)
     end
     UI.tipShow(GameTooltip)
+end
+
+-- A stop of a loop or route: what grows there, or the merchant.
+local function tipStop(owner, map, what, stop, state, title, hint)
+    if stop.npc then
+        local shop = { npc = stop.npc, name = stop.name, visit = P.visitOf(stop.npc) }
+        M.tipShop(owner, shop, true, title, hint)
+    else
+        M.tip(owner, map, M.spotAt(map, stop.group or what, stop), state, title, hint)
+    end
 end
 
 -- Where the pointer is on a frame, as shares of its width and height.
@@ -802,8 +802,7 @@ function M.panel(parent, text)
             local title = string.format(L("Stop %s of %s"), at, #shown.stops)
             local own = spot.of or spot -- a stop of the next zone is drawn here and known there
             local hint = shown.tap == "route" and L("Click to take it off your route.") or nil
-            local map = own.map or shown.map
-            M.tip(self, map, M.spotAt(map, own.group or shown.what, own), nil, title, hint)
+            tipStop(self, own.map or shown.map, shown.what, own, nil, title, hint)
         elseif kind == "dot" then
             M.tip(
                 self,
@@ -1132,8 +1131,7 @@ local function watchWorld(self, elapsed)
     end
     local state = at == loop.at and "next" or loop.passed[at] and "done" or nil
     local own = loop.route and spot.of or spot
-    local map = own.map or on.map
-    M.tip(self, map, M.spotAt(map, own.group or loop.what, own), state)
+    tipStop(self, own.map or on.map, loop.what, own, state)
 end
 
 -- Over the ground, under the pins: the game draws explored ground on level 2002 of its map, the areas of quests up to
@@ -1322,7 +1320,7 @@ local function paintMini(force)
             local right, down = east * cos - south * sin, east * sin + south * cos
             local k = far > radius * RIM and radius * RIM / far or 1
             local px, py = right * scale * k, down * scale * k
-            local group = on.stops and groupOf(on.map, on.what, s) or s.group
+            local group = on.stops and T.groupAt(on.map, on.what, s) or s.group
             local colour = COLOURS[group] or COLOURS.ore
             if next then
                 draw.dot(px, py, SIZE * 1.8, COLOURS.white, 1, 3)

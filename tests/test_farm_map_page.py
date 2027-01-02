@@ -416,6 +416,143 @@ class MerchantTests(unittest.TestCase):
         ''')
 
 
+class BuildTests(unittest.TestCase):
+    """Build route: one click lays a way through everything Places shows in the zone."""
+
+    BUILD = SHOPS + '''
+    price(6271,8000,4) -- unknown to every merchant
+    -- Presses it and waits until the way is worked out.
+    function build(kind)
+        if kind then UI.common.farm.setSpan(page(),kind) end
+        page() button('Build route')
+        for _=1,4000 do if not V.building then break end run(0.05) end
+        assert(not V.building,'it never ends') return page()
+    end
+    function groups() local n={} for _,s in ipairs(T.route()) do n[s.group]=(n[s.group] or 0)+1 end return n end
+    function near(s,group) for _,p in ipairs(T.places(1429,function(id) return P.group(id)==group end)) do
+        if math.abs(p.x-s.x)<101 and math.abs(p.y-s.y)<101 then return true end end end
+    '''
+
+    def test_ore_alone(self):
+        on_map(self.BUILD + '''
+        open('map') local p=build('ore') local n=groups() local way=T.way(1429,'ore')
+        assert(n.ore==#way and n.ore>40 and not n.herb and not n.shop,tostring(n.ore)..' of '..#way)
+        for _,s in ipairs(T.route()) do assert(near(s,'ore') and s.map==1429) end
+        assert(p.view=='map' and not V.at.with and not p.main.off and #p.map.stops==n.ore)
+        assert(p.say:find('Your route: '..n.ore..' stops',1,true),p.say)
+        local me,first,wide,high=T.me(),T.route()[1],T.size(1429)
+        local function far(s) return (s.x-me.x*wide)^2+(s.y-me.y*high)^2 end
+        for _,s in ipairs(T.route()) do assert(far(s)>=far(first)-1,'it starts at the nearest stop') end
+        assert(panel.draw.words==1+math.floor(n.ore/10),'a number on every tenth of a long way, not '..panel.draw.words)
+        main() assert(P.run().what=='ore' and #T.trail.stops==n.ore and T.goal().kind=='node')
+        ''')
+
+    def test_everything_takes_in_the_merchants_that_pay(self):
+        on_map(self.BUILD + '''
+        open('map') build() local n,pay=groups(),V.shops(1429).paying
+        assert(pay>0 and n.shop==pay and n.ore>5 and n.herb>5,(n.ore or 0)..' '..(n.herb or 0)..' '..(n.shop or 0))
+        for _,s in ipairs(T.route()) do if s.group=='shop' then
+            assert(N.visitOf(s.npc) and s.name,'one with goods that pay') assert(s.x==N.visitOf(s.npc).who.x*T.size(1429))
+        else assert(near(s,s.group)) end end
+        button('Undo') assert(#T.route()==0,'one step back')
+        ''')
+
+    def test_a_material_chosen_beside_the_map(self):
+        on_map(self.BUILD + '''
+        open('map') UI.common.farm.press({act='material',arg=765},page(),UI.farmState.look)
+        build() local n=groups() assert(n.herb==#T.way(1429,765) and not n.ore and not n.shop)
+        ''')
+
+    def test_merchants_alone_are_a_way_to_each_of_them(self):
+        on_map(self.BUILD + '''
+        open('map') local p=build('shop') local n,pay=groups(),V.shops(1429).paying
+        assert(n.shop==pay and not n.ore and not n.herb and not p.main.off,'also when it is a single one')
+        local order={} for i,s in ipairs(T.route()) do order[i]=s.npc end
+        main() local r=P.run() assert(r.what=='shop' and #r.buy==pay and not r.way)
+        for i,stop in ipairs(r.buy) do assert(stop.npc==order[i] and stop.items[1] and stop.gain>0) end
+        assert(T.goal().kind=='shop' and T.goal().npc==order[1])
+        ''')
+
+    def test_where_no_merchant_pays_there_is_nothing_to_build(self):
+        on_map('''
+        N.visitOf=function() end N.allVisits=function() return {} end
+        open('map') UI.common.farm.setSpan(page(),'shop') local p=page()
+        assert(p.buttons[1].label=='Build route' and p.buttons[1].off and p.main.off)
+        V.goTo(1415) p=page() assert(not p.buttons[1],'a continent has no route of its own')
+        ''')
+
+    def test_it_replaces_the_route_from_before(self):
+        on_map(self.BUILD + '''
+        open('map') pick(1429,2) local text=P.saved().route
+        build('ore') build('herb') local n=groups() assert(n.herb and not n.ore)
+        button('Undo') assert(groups().ore) button('Undo') assert(P.saved().route==text)
+        ''')
+
+    def test_it_waits_for_the_way_and_forgets_it_in_another_zone(self):
+        on_map(self.BUILD + '''
+        F.Static.places.zones[1429].loops=nil -- so the way has to be worked out
+        open('map') page() button('Build route')
+        assert(V.building and #T.route()==0 and page().say:find('Working out the way',1,true),page().say)
+        V.goTo(1436) page() for _=1,4000 do if not T.working() then break end run(0.05) end run(1)
+        assert(not V.building and #T.route()==0,'it was for the zone before')
+        ''')
+
+    def test_too_few_places_say_so(self):
+        on_map('''
+        local told F.Engine.notify=function(t) told=t end
+        T.way=function() return nil,false end T.known=function() return 2 end N.allVisits=function() return {} end
+        open('map') UI.common.farm.setSpan(page(),'ore') button('Build route')
+        assert(#T.route()==0 and told=='You have 2 of the 3 stops needed for a loop here.',told)
+        ''')
+
+    def test_a_zone_with_more_stops_than_a_route_holds(self):
+        on_map(self.BUILD + '''
+        T.MOST=20 open('map') build('ore') local r,way=T.route(),T.way(1429,'ore') assert(#r==20,#r)
+        -- The best stops of the whole loop in its order, not its first twenty.
+        local at={} for i,s in ipairs(way) do for k,o in ipairs(r) do if math.abs(s.x-o.x)+math.abs(s.y-o.y)<2 then at[k]=i end end end
+        local turns=0 for k=1,20 do local a,b=at[k],at[k%20+1] turns=turns+(b<a and 1 or 0) end
+        assert(turns==1 or turns==19,'the order of the loop, turned to the player: '..turns)
+        assert(math.max(unpack(at))-math.min(unpack(at))>25)
+        ''')
+
+    def test_a_merchant_on_the_route_is_saved_by_who_he_is(self):
+        on_map(self.BUILD + '''
+        open('map') build('shop') local s=T.route()[1] local text=P.saved().route
+        local who=F.FarmStock.person(s.npc)
+        P.saved().npcs[s.npc]='A1429 '..F.FarmRoute.spot(0.25,0.75)..' '..who.name
+        local back=T.readRoute(text)[1] assert(back.npc==s.npc and math.abs(back.x/T.size(1429)-0.25)<0.001,'he moved')
+        UnitFactionGroup=function() return 'Horde' end
+        for _,o in ipairs(T.readRoute(text)) do assert(F.FarmStock.person(o.npc).side~='A','not one of the other side') end
+        local person=F.FarmStock.person F.FarmStock.person=function() end
+        assert(#T.readRoute(text)==0 and #T.readRoute('1429,2:'..F.FarmRoute.spot(0.5,0.5)..'o'..text:match(':(.....)'))==1,'nobody knows him any more')
+        F.FarmStock.person=person
+        ''')
+
+    def test_its_merchants_show_as_bags_and_come_off_with_a_click(self):
+        on_map(self.BUILD + '''
+        open('map') build() local at,s for i,o in ipairs(T.route()) do if o.group=='shop' then at,s=i,o end end
+        local wide,high=T.size(1429) local n=#T.route()
+        local words=hover(s.x/wide,s.y/high) assert(words=='Stop '..at..' of '..n,words)
+        click(s.x/wide,s.y/high) assert(#T.route()==n-1 and V.at.with==nil)
+        local bags,M=0,UI.common.farmMap
+        M.drawLoop({dot=function(_,_,_,_,_,_,kind) bags=bags+(kind=='shop' and 1 or 0) end,line=function() end,word=function() end},
+            {s},{map=1429,what='both',x=1,y=1,wide=wide,high=high,size=9,thick=1})
+        assert(bags==1)
+        ''')
+
+    def test_the_run_names_its_merchants_on_the_page_and_the_card(self):
+        on_map(self.BUILD + '''
+        open('map') build() local s for _,o in ipairs(T.route()) do s=s or o.group=='shop' and o end
+        local item=N.visitOf(s.npc).offers[1].item main() local r=P.run()
+        local function asked() for _,row in ipairs(open('run').rows) do if row.id=='b:'..s.npc..':'..item then return true end end return false end
+        assert(r.way and r.what=='both' and not r.buy and asked(),'what to buy on the way')
+        local card=UI.common.farmRun for _=1,#T.trail.stops do if T.goal().kind=='shop' then break end T.skip() end
+        assert(T.goal().npc==s.npc) card.refresh()
+        assert(card.frame.name:GetText()==s.name and card.frame.rate:GetText():find('maybe',1,true),card.frame.rate:GetText())
+        T.skip() card.refresh() assert(not asked() and card.frame.name:GetText()~=s.name)
+        ''')
+
+
 class WayTests(unittest.TestCase):
     """What the buttons of the other pages show on the Map, and the way back to every place."""
 

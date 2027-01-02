@@ -707,7 +707,7 @@ function pages.run(page)
         on = row.id == V.runAt and row or on
     end
     if on and on.run then
-        for _, stop in ipairs(on.run.buy or {}) do
+        for _, stop in ipairs(T.errands(on.run)) do
             for i in ipairs(stop.items) do
                 goods[#goods + 1] = wish(stop, i)
             end
@@ -1389,6 +1389,52 @@ function V.shopCard(shop)
     return { head = shop.name, lines = lines, hint = visit and L("Click to see the goods and start a run.") or nil }
 end
 
+-- Build route: a way through everything the page shows of the zone. The loop or the plan may still be worked out, so
+-- V.building keeps what was asked for until both are there.
+V.building = nil -- { map, kind, only }
+
+local function withShops()
+    return V.kind == "shop" or V.kind == "both" and not V.only
+end
+
+local function stillAsked()
+    local b = V.building
+    return b ~= nil and not V.at.with and b.map == V.mapNow() and b.kind == V.kind and b.only == V.only
+end
+
+function V.build()
+    V.building = { map = V.mapNow(), kind = V.kind, only = V.only }
+    V.goOn()
+end
+
+function V.goOn()
+    if not stillAsked() then
+        V.building = nil
+        return
+    end
+    local map, npcs = V.building.map, {}
+    if withShops() then
+        if not P.answer() then
+            return
+        end
+        for _, shop in ipairs(V.shops(map).list) do
+            npcs[#npcs + 1] = shop.visit and shop.npc or nil
+        end
+    end
+    local what = V.kind ~= "shop" and V.what() or nil
+    local stops, wait = T.through(map, what, npcs)
+    if wait then
+        return
+    end
+    V.building = nil
+    if stops and stops[1] then
+        T.keepRoute(stops)
+    else
+        local known = what and T.known(map, what) or 0
+        F.Engine.notify(phrase("You have %s of the %s stops needed for a loop here.", known, R.LEAST))
+    end
+end
+
 -- What a run over the whole zone would gather: the chosen material, or the kinds the character can gather there.
 function V.what()
     if V.only or V.kind == "ore" or V.kind == "herb" then
@@ -1411,15 +1457,15 @@ local function gatherRow(map, what)
     end
 end
 
--- The seconds of one lap of a route; nil while it crosses the sea.
-local function lapOf(route)
+-- The seconds of one lap of a route, or without the way back to its start; nil while it crosses the sea.
+local function lapOf(route, once)
     local flat = route[1] and T.project(route, nil, route[1].map) or {}
     for _, s in ipairs(flat) do
         if not s then
             return nil
         end
     end
-    return R.length(flat) / T.speed()
+    return (R.length(flat) - (once and flat[2] and R.dist(flat[#flat], flat[1]) or 0)) / T.speed()
 end
 
 local function lapWords(secs)
@@ -1720,14 +1766,20 @@ function sent.run(page)
 end
 
 -- The player's own route beside the map.
-local function routeSide(side, route, lap)
+local function routeSide(side, route, lap, errands)
     side[#side + 1] = { "gap" }
     side[#side + 1] = { "h", L("Your route") }
     side[#side + 1] = { "b", phrase("Stops: %s", #route) }
     if lap and #route > 1 then
-        side[#side + 1] = { "", lapWords(lap) }
+        side[#side + 1] = { "", errands and phrase("%s min", max(1, floor(lap / 60 + 0.5))) or lapWords(lap) }
     end
-    local seenMap = {}
+    local seenMap, shops = {}, 0
+    for _, s in ipairs(route) do
+        shops = shops + (s.npc and 1 or 0)
+    end
+    if shops > 0 and not errands then
+        side[#side + 1] = { "", phrase("Merchants on it: %s", shops), mark = "shop" }
+    end
     for _, s in ipairs(route) do
         if not seenMap[s.map] then
             seenMap[s.map] = true
@@ -1809,9 +1861,10 @@ local function everyPlace(page, zone, data)
             end
         end
     end
-    local lap = lapOf(route)
+    local errands = route[1] ~= nil and T.routeWhat(route) == "shop"
+    local lap = lapOf(route, errands)
     if route[1] then
-        routeSide(side, route, lap)
+        routeSide(side, route, lap, errands)
     elseif zone then
         side[#side + 1] = { "gap" }
         othersSide(side, map.map)
@@ -1819,7 +1872,10 @@ local function everyPlace(page, zone, data)
     page.side = side
     page.buttons = {}
     if zone then
-        page.buttons[1] = { label = L("Show loop"), act = "loop", off = not (data.places[1] or data.closed[1]) or nil }
+        local grows = data.places[1] or data.closed[1]
+        local pays = withShops() and shops.paying > 0
+        page.buttons[1] = { label = L("Build route"), act = "build", off = not (grows or pays) or nil }
+        page.buttons[2] = { label = L("Show loop"), act = "loop", off = not grows or nil }
     end
     if T.canUndo() then
         page.buttons[#page.buttons + 1] = { label = L("Undo"), act = "undo" }
@@ -1827,7 +1883,7 @@ local function everyPlace(page, zone, data)
     if route[1] then
         page.buttons[#page.buttons + 1] = { label = L("Clear route"), act = "clear" }
     end
-    page.main = { label = L("Start run"), act = "route", off = #route < 2 or nil }
+    page.main = { label = L("Start run"), act = "route", off = #route < (errands and 1 or 2) or nil }
     page.hint =
         L("Left click goes into a zone, right click goes back out. The wheel zooms, and you can drag the enlarged map.")
     if
@@ -1846,7 +1902,17 @@ local function everyPlace(page, zone, data)
             Farm.nameOf(248823)
         )
     end
-    if route[2] then
+    if stillAsked() then
+        page.say = L("Working out the way from the places found so far…")
+    elseif errands and not route[2] then
+        page.say = phrase("Start run leads you to %s.", route[1].name)
+    elseif errands and lap then
+        page.say = phrase(
+            "Your route: %s merchants, %s min. After the last one the arrow leads to the auction house.",
+            #route,
+            max(1, floor(lap / 60 + 0.5))
+        )
+    elseif route[2] then
         page.say = lap and phrase("Your route: %s stops, %s.", #route, lapWords(lap))
             or phrase("Your route: %s stops. It crosses the sea, so its time is not known.", #route)
     elseif route[1] then
@@ -1855,7 +1921,7 @@ local function everyPlace(page, zone, data)
         page.say = V.kind == "shop" and L("Click a zone to see its merchants.") or L("Click a zone to see its places.")
     elseif V.kind == "shop" or shops.list[1] and data.hidden == 0 and not data.places[1] and not data.closed[1] then
         page.say = shops.paying > 0
-                and L("Click a golden bag to see what pays at that merchant and to start a run there.")
+                and L("Build route leads to every golden bag. Or click one to see what pays at that merchant.")
             or shops.list[1] and L("None of these merchants has goods that pay now.")
             or L("No merchants known here yet. Everyone whose window you open is kept.")
     elseif data.hidden > 0 and not data.places[1] then
@@ -1863,7 +1929,8 @@ local function everyPlace(page, zone, data)
     elseif not data.places[1] and not data.closed[1] then
         page.say = L("No places known here yet. Every vein and plant you find is kept, and the loop comes by itself.")
     else
-        page.say = L("Click the places you want, in the order you want to ride them: that is your own route.")
+        page.say =
+            L("Build route leads through everything shown here. Or click the places you want, in the order you want.")
     end
 end
 

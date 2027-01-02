@@ -1190,8 +1190,12 @@ apart. Another zone opens whole.
 - **Merchants** stand on the map as squares with a bag, those of your side only. Gold means that something there pays now, by the same figures as the Vendors page, and grey that nothing
   does. Point at one for his goods, what they cost and what they bring. A click on a golden one opens him, and **Start run** leads you there. **Places** under the map has **All**, **Ore**,
   **Herbs** and **Merchants**; with the last one the list beside the map names those who pay. In a city the page opens on its merchants.
-- **Your own route.** Click the places you want in the order you want to ride them. Another click takes a stop off, **Undo** goes one step back and **Clear route** starts over. The route may
-  go on in another zone: right click out, go into the next one and click on. It holds 100 stops and stays when you leave the game. **Start run** follows it, and in My runs
+- **Build route** lays a route through the whole zone on the map, by what **Places** is set to: **Ore** or **Herbs** alone, **Merchants**, or **All** of them together. With one material chosen in the
+  list it takes that one. The route starts at the stop nearest to you and leaves out what your skill is not enough for and the stops you left out of the loop. Of the merchants it takes only the golden
+  ones. Press it again after you change **Places**, and the new route replaces the old one; **Undo** brings the old one back. **Start run** then leads you along it: to a merchant once, with
+  what to buy there on the card, and around the veins and plants again and again. Merchants alone are visited one after the other, and then the arrow leads to the auction house.
+- **Your own route.** Click the places you want in the order you want to ride them, or change what Build route made. Another click takes a stop off, **Undo** goes one step back and **Clear route** starts over. The route may
+  go on in another zone: right click out, go into the next one and click on. It holds 500 stops and stays when you leave the game. With more than 30 the map numbers every tenth. **Start run** follows it, and in My runs
   **Run again** takes the same way.
 - **Show loop** draws the loop the addon would take, and **Change route** makes it your own route to edit.
 - **Map** on the other pages and on the card of a run opens this page on what you came from: a loop, a merchant, or the run with your next stop in white. **All places** goes back to

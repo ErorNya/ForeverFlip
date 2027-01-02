@@ -645,11 +645,42 @@ function T.fit(map, what, secs, x, y)
     return out, length / speed, places, wait
 end
 
+-- Ore or herbs at a stop of the loop: a loop of one kind says it, a loop of both looks at the places beside it.
+local mixed, beside = setmetatable({}, { __mode = "k" }), {}
+function T.groupAt(map, what, stop)
+    local one = stop.group or type(what) == "number" and Farm.group(what) or what
+    if one ~= "both" then
+        return one
+    elseif not mixed[stop] then
+        local places = T.all(map)
+        if beside.places ~= places then
+            beside = { places = places, nearest = R.nearest(places) }
+        end
+        local near = beside.nearest(stop.x, stop.y)
+        mixed[stop] = near and near.group or "ore"
+    end
+    return mixed[stop]
+end
+
 -- The player's own route
--- The stops the player chose on the map, in that order: { map, x, y (yards), n, group }. Saved as "map,count:" and then
--- five characters a stop: the spot and "o" for ore or "h" for herbs.
-T.MOST = 100
+-- The stops the player chose on the map, in that order: { map, x, y (yards), n, group }, a merchant with npc and name.
+-- Saved as "map,count:" and then five characters a stop: the spot and "o" for ore or "h" for herbs, or the number of a
+-- merchant and "m". A merchant is looked up each time, because the player may have met him somewhere else since.
+T.MOST = 500 -- the loop of the largest zone has 414
 local KINDS = { h = "herb", o = "ore" }
+
+local function mySide()
+    return UnitFactionGroup and UnitFactionGroup("player") == "Horde" and "H" or "A"
+end
+
+-- A merchant as a stop; nil when nobody knows where he is or he belongs to the other side.
+local function shopStop(npc)
+    local who = F.FarmStock.person(npc)
+    local wide, high = T.size(who and who.map)
+    if wide and who.x and (who.side == "-" or who.side == mySide()) then
+        return { map = who.map, x = who.x * wide, y = who.y * high, n = 1, group = "shop", npc = npc, name = who.name }
+    end
+end
 
 function T.packRoute(stops)
     local out, i = {}, 1
@@ -658,7 +689,8 @@ function T.packRoute(stops)
         local wide, high = T.size(map)
         while stops[i] and stops[i].map == map do
             local s = stops[i]
-            part[#part + 1] = R.spot(s.x / wide, s.y / high) .. (s.group == "herb" and "h" or "o")
+            part[#part + 1] = s.npc and R.pack4(s.npc) .. "m"
+                or R.spot(s.x / wide, s.y / high) .. (s.group == "herb" and "h" or "o")
             i = i + 1
         end
         out[#out + 1] = map .. "," .. #part .. ":" .. table.concat(part)
@@ -677,9 +709,14 @@ function T.readRoute(text)
         end
         for i = from, from + (n - 1) * 5, 5 do
             local x, y = R.unspot(text, i)
-            if x and #out < T.MOST then
-                out[#out + 1] =
-                    { map = map, x = x * wide, y = y * high, n = 1, group = KINDS[text:sub(i + 4, i + 4)] or "ore" }
+            local kind, stop = text:sub(i + 4, i + 4), nil
+            if x and kind == "m" then
+                stop = shopStop(R.read4(text, i))
+            elseif x then
+                stop = { map = map, x = x * wide, y = y * high, n = 1, group = KINDS[kind] or "ore" }
+            end
+            if #out < T.MOST then
+                out[#out + 1] = stop
             end
         end
         at = from + n * 5
@@ -705,15 +742,51 @@ function T.routeMaps(text)
     return list
 end
 
--- What a route gathers: "ore", "herb" or "both".
+-- What a route gathers: "ore", "herb" or "both", or "shop" when it only leads to merchants.
 function T.routeWhat(stops)
-    local first = stops[1] and stops[1].group
+    local first
     for _, s in ipairs(stops) do
-        if s.group ~= first then
-            return "both"
+        if not s.npc then
+            first = first or s.group
+            if s.group ~= first then
+                return "both"
+            end
         end
     end
-    return first or "both"
+    return first or stops[1] and "shop" or "both"
+end
+
+-- A route through a whole zone, from the stop nearest to the player: the loop of `what` (nil for none) with the merchants
+-- `npcs` put in where they make it longest by the least. `wait` as in T.way.
+function T.through(map, what, npcs)
+    local way, wait
+    if what then
+        way, wait = T.way(map, what)
+    end
+    local wide, high = T.size(map)
+    if wait or not wide then
+        return nil, wait
+    end
+    local out, shops = {}, {}
+    for _, npc in ipairs(npcs) do
+        shops[#shops + 1] = shopStop(npc)
+    end
+    for i, s in ipairs(way and R.most(way, max(0, T.MOST - #shops)) or {}) do
+        out[i] = { map = map, x = s.x, y = s.y, n = 1, group = T.groupAt(map, what, s) }
+    end
+    if out[1] then
+        for _, s in ipairs(shops) do
+            local _, at = R.where(out, s)
+            table.insert(out, at + 1, s)
+        end
+    else
+        out = R.loop(shops)
+    end
+    local me, x, y = T.me(), nil, nil
+    if me then
+        x, y = T.onto(me.map, me.x, me.y, map)
+    end
+    return x and R.from(out, x * wide, y * high) or out, false
 end
 
 local mine = {}
@@ -870,6 +943,19 @@ local function follow(run)
     end
 end
 
+-- The number of the next stop from `at` on, without the merchants the run has been to: once in a run is enough.
+local function unasked(run, at)
+    local stops = trail.stops
+    for _ = 1, run and run.asked and #stops or 0 do
+        local stop = stops[at]
+        if stop and not (stop.npc and run.asked[stop.npc]) then
+            break
+        end
+        at = stop and at + 1 or 1
+    end
+    return at
+end
+
 -- Lays the loop of a run. After /reload the same one comes back, because it is made of the same start.
 function T.lay(run, again)
     trail = { stops = {}, at = 1, passed = {}, empties = {}, lap = 1, version = T.version }
@@ -881,6 +967,7 @@ function T.lay(run, again)
         return
     elseif run.way then
         trail.stops = T.readRoute(run.way)
+        run.next = unasked(run, run.next or 1)
         skipTo(run.next)
         follow(run)
         return
@@ -947,9 +1034,59 @@ function T.onHouse()
     end
 end
 
+local function advance(to)
+    local run = Farm.run()
+    trail.at = unasked(run, to)
+    if trail.at > #trail.stops or trail.at < to then
+        trail.passed, trail.empties = {}, {}
+        trail.lap = trail.lap + 1
+        trail.at = trail.at > #trail.stops and unasked(run, 1) or trail.at
+    end
+    trail.inside, trail.stood, trail.seenAt = nil, nil, nil
+    if run then
+        run.next = trail.at
+        follow(run)
+        T.aim() -- the card that hears of it points at the new stop at once
+    end
+    F.Engine.emit("farmStop")
+end
+
+-- A merchant on the player's route is done with, visited or skipped: the next stop follows, past what was gathered
+-- on the way to him.
+local function asked(run, npc)
+    run.asked = run.asked or {}
+    run.asked[npc] = true
+    local stop = trail and trail.stops[trail.at]
+    for i, s in ipairs(trail and trail.stops or {}) do
+        if s.npc == npc then
+            trail.passed[i] = "1"
+        end
+    end
+    if stop and stop.npc == npc then
+        local to = trail.at + 1
+        while trail.passed[to] == "1" do
+            to = to + 1
+        end
+        advance(to)
+    end
+end
+
+-- Whether a merchant is a stop of the route the run still has to visit.
+local function onTrail(run, npc)
+    for _, s in ipairs(npc and run and run.way and trail and trail.stops or {}) do
+        if s.npc == npc and not (run.asked and run.asked[npc]) then
+            return true
+        end
+    end
+    return false
+end
+
 -- A merchant is done with, visited or skipped.
 local function leave(run)
     local buy = table.remove(run.buy, 1)
+    if onTrail(run, buy.npc) then
+        asked(run, buy.npc)
+    end
     run.goods = run.goods or buy.met and (buy.bought or not buy.told) or nil
     if run.what ~= "shop" then
         return
@@ -975,22 +1112,6 @@ end
 
 function T.next()
     return trail and trail.stops[trail.at]
-end
-
-local function advance(to)
-    local run = Farm.run()
-    trail.at = to
-    if trail.at > #trail.stops then
-        trail.at, trail.passed, trail.empties = 1, {}, {}
-        trail.lap = trail.lap + 1
-    end
-    trail.inside, trail.stood, trail.seenAt = nil, nil, nil
-    if run then
-        run.next = trail.at
-        follow(run)
-        T.aim() -- the card that hears of it points at the new stop at once
-    end
-    F.Engine.emit("farmStop")
 end
 
 local function pass(index, hit)
@@ -1037,7 +1158,7 @@ function T.hit(map, x, y)
     end
     local me, best, d = { x = x, y = y }, nil, R.JOIN * 1.2
     for i, s in ipairs(trail.stops) do
-        local n = (s.map or run.map) == map and apart(s, me) or d
+        local n = not s.npc and (s.map or run.map) == map and apart(s, me) or d
         if n < d then
             best, d = i, n
         end
@@ -1050,7 +1171,16 @@ function T.hit(map, x, y)
         full(best)
     elseif best and best >= trail.at and best - trail.at <= 8 then
         pass(best, true)
-        advance(best + 1)
+        -- A merchant before it stays the next stop: a vein on the way is no reason to miss him.
+        local to = trail.at
+        while to < best and not onTrail(run, trail.stops[to].npc) do
+            to = to + 1
+        end
+        if to == best then
+            advance(best + 1)
+        elseif to ~= trail.at then
+            advance(to)
+        end
     else
         if best then
             trail.passed[best] = "1"
@@ -1107,6 +1237,8 @@ function T.skip()
         local stop = T.next()
         if not stop then
             return
+        elseif stop.npc then
+            return asked(run, stop.npc)
         end
         local air = T.now and T.now.air
         if air and air <= (C.minimapRadius() or 0) and tracking() then
@@ -1251,7 +1383,9 @@ function T.goal()
     local stop = T.next()
     local map = stop and stop.map or run.map
     local wide, high = T.size(map)
-    if stop and wide then
+    if stop and wide and stop.npc then
+        return { kind = "shop", name = stop.name, map = map, x = stop.x / wide, y = stop.y / high, npc = stop.npc }
+    elseif stop and wide then
         local at, what = mineAt(map, stop, run.what), stop.group or run.what
         local group = type(what) == "number" and Farm.group(what) or what
         return { kind = "node", map = map, x = at.x / wide, y = at.y / high, group = group }
@@ -1453,7 +1587,9 @@ function T.step(run, now)
             local me = { x = x * wide, y = y * high }
             for i = trail.at + 1, min(#trail.stops, trail.at + 5) do
                 local s = trail.stops[i]
-                if (s.map or run.map) == run.map and apart(s, me) <= reach then
+                if onTrail(run, s.npc) then
+                    break
+                elseif not s.npc and (s.map or run.map) == run.map and apart(s, me) <= reach then
                     advance(i)
                     trail.inside = true
                     break
@@ -1685,10 +1821,6 @@ end
 -- Mailboxes and auction houses
 -- Known from the bundled list and from every one the player used: "mail" or "house". The account has one list of
 -- them, so the side of the character who used it is a part of the key.
-local function mySide()
-    return UnitFactionGroup and UnitFactionGroup("player") == "Horde" and "H" or "A"
-end
-
 function T.used(kind)
     local map, x, y = C.playerSpot()
     -- A neutral auction house has a market of its own: nothing that was planned sells there.
@@ -1793,17 +1925,39 @@ local function stopAt(run, npc)
     end
 end
 
+-- The merchant the arrow leads to, as a stop of run.buy.
+function T.errand()
+    local run, stop = Farm.run(), T.next()
+    local buy = run and run.buy and run.buy[1]
+    return buy or run and run.what ~= "shop" and stop and stop.npc and F.FarmPlan.errand(stop.npc) or nil
+end
+
+-- Every merchant a run still visits, those of its route in their order after the others.
+function T.errands(run)
+    local out = {}
+    for i, buy in ipairs(run.buy or {}) do
+        out[i] = buy
+    end
+    for _, s in ipairs(run.way and T.readRoute(run.way) or {}) do
+        if s.npc and not (run.asked and run.asked[s.npc]) and not stopAt(run, s.npc) then
+            out[#out + 1] = F.FarmPlan.errand(s.npc)
+        end
+    end
+    return out
+end
+
 -- The goods the run under way came to the open merchant for, as a set. The merchant window is drawn before
 -- T.merchant is known, so this asks the game who he is.
 local NOTHING = {}
 function T.wanted()
-    local run = ownRun()
-    local at = stopAt(run, C.npcID())
-    if not at then
+    local run, npc = ownRun(), C.npcID()
+    local at = stopAt(run, npc)
+    local buy = at and run.buy[at] or onTrail(run, npc) and F.FarmPlan.errand(npc)
+    if not buy then
         return NOTHING
     end
     local out = {}
-    for _, item in ipairs(run.buy[at].items) do
+    for _, item in ipairs(buy.items) do
         out[item] = true
     end
     return out
@@ -1963,7 +2117,12 @@ function T.onMerchant(npc, open)
     T.merchant = open and npc or nil
     local run = ownRun()
     local at = open and stopAt(run, npc)
-    if at and at > 1 then
+    if open and not at and onTrail(run, npc) then
+        -- While his window is open he is what the run is about, as a merchant of a trip.
+        run.buy = run.buy or {}
+        table.insert(run.buy, 1, F.FarmPlan.errand(npc))
+        run.buy[1].way = true
+    elseif at and at > 1 then
         table.insert(run.buy, 1, table.remove(run.buy, at))
         run.map = run.what == "shop" and run.buy[1].map or run.map
     end
@@ -1974,7 +2133,7 @@ function T.onMerchant(npc, open)
     end
     if buy and buy.met and not open then
         leave(run)
-        if run.what ~= "shop" then
+        if run.what ~= "shop" and not buy.way then
             T.lay(run, true)
         end
         F.Engine.emit("farmStop")

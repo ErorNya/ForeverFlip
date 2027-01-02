@@ -1048,6 +1048,43 @@ function P.startVisit(npc)
     return visit and Farm.toMerchant(stopOf(visit))
 end
 
+-- A merchant on the player's route, with what to ask him for now.
+function P.errand(npc)
+    local visit = P.visitOf(npc)
+    if visit then
+        return stopOf(visit)
+    end
+    local who = F.FarmStock.person(npc)
+    return {
+        npc = npc,
+        name = who.name,
+        map = who.map,
+        x = who.x,
+        y = who.y,
+        items = {},
+        qty = {},
+        price = {},
+        gain = 0,
+        told = true, -- nothing he has pays now, so there is nothing to say at his window
+    }
+end
+
+-- Starts a run on the player's own route. One through merchants alone leads to each of them once.
+function P.startRoute()
+    local stops, minutes = T.route(), P.time()
+    local what = T.routeWhat(stops)
+    if what == "shop" then
+        local buy = {}
+        for i, stop in ipairs(stops) do
+            buy[i] = P.errand(stop.npc)
+        end
+        return Farm.start({ map = stops[1].map, what = what, buy = buy })
+    elseif stops[2] then
+        local goal = { map = stops[1].map, what = what, way = T.packRoute(stops) }
+        return Farm.start(goal, minutes > 0 and minutes * 60 or nil)
+    end
+end
+
 function P.startRun(row, trip)
     if not row or row.kind ~= "gather" or row.dim then
         return nil

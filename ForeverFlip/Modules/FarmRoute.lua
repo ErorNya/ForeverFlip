@@ -43,6 +43,15 @@ function R.read2(text, at)
     return a and b and a * 90 + b or nil
 end
 
+-- A number of four digits, as long as a spot: that of a merchant on a route.
+function R.pack4(n)
+    return R.pack2(floor(n / (R.FULL + 1))) .. R.pack2(n % (R.FULL + 1))
+end
+
+function R.read4(text, i)
+    return R.read2(text, i) * (R.FULL + 1) + R.read2(text, i + 2)
+end
+
 -- A spot is a place on a map in four characters: x and y as shares of the map.
 function R.spot(x, y)
     return R.pack2(x * R.FULL) .. R.pack2(y * R.FULL)
@@ -422,6 +431,24 @@ function R.pick(way, most)
     end
     local length, _, places = lap(way, lo)
     return out, length, places
+end
+
+-- The `most` stops that stay longest when a loop is cut, in its order.
+function R.most(way, most)
+    if #way <= most then
+        return way
+    end
+    local ranks, out = {}, {}
+    for i, s in ipairs(way) do
+        ranks[i] = s.r
+    end
+    table.sort(ranks)
+    for _, s in ipairs(way) do
+        if s.r <= (ranks[most] or 0) then
+            out[#out + 1] = s
+        end
+    end
+    return out
 end
 
 -- Where a new stop makes the loop longest by the least; returns the added yards and the position after which it goes.

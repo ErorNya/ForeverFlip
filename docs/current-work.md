@@ -38,7 +38,7 @@ uses the same names as the welcome page and Sync.
 ## Farm, built 31 December, not released
 
 The maintainer gave the word to build the whole plan on 31 December, without GatherMate2_Data. It was built on the branch `ff-farm` of the addon and of Sync and merged into `main` of both on 2 January. The plan is
-`docs/plans/ff-farm-tab-2026-12-28.md` in the workspace. The in-game checks T273 to T358, T360 to T363, T367 and T370 to T373 are open.
+`docs/plans/ff-farm-tab-2026-12-28.md` in the workspace. The in-game checks T273 to T358, T360 to T363, T367 and T370 to T377 are open.
 
 - What it does and where it stands is in the [guide](user-guide.md#farm). The code is `Modules/Farm*.lua`, `UI/UIFarm*.lua` and `Classic/ClassicFarm.lua`; see the [architecture](architecture.md).
 - Places of ore and herbs come from CMaNGOS classic-db and, since 1 January, from players' recordings. WoW Forever's old zones kept their maps, so they fit. Its
@@ -142,6 +142,8 @@ The maintainer gave the word to build the whole plan on 31 December, without Gat
 - The Advisor's Gathering page and its list of merchants moved into Farm. `db.limited` is not written any more and stays in the file for an older version.
 - A review on the evening of 1 January found three mistakes, fixed with tests: the first page of Farm failed for a character who can gather nothing, a run after one material was never counted by
   other players, and a chest with ore or herbs in it was learned as a vein. Object numbers learned from a chest before that stay in `F.db.farm.objects`, because nothing in the file tells them from a vein.
+- **Build route** on the Map page, asked for on 2 January: one button lays the player's own route through the zone by what Places shows (`FarmView.build`, `FarmTrip.through`). Only merchants with goods that
+  pay are taken, each is visited once in a run (`run.asked`), and a route of merchants alone runs as `what = "shop"`. Installed in both games on 2 January at 13:04, not checked in the game (T374 to T377).
 - A second review on 2 January went through Farm in the addon and in Sync. It found 23 mistakes, fixed with a test for each.
   Installed in both games on 2 January at 12:29, with a Sync built from the same sources. Not checked in the game (T370 to T373).
   - Runs, mailboxes, auction houses and merchants met are kept for the account. They now know whose they are: a run belongs to one character, the rest to one side, and a neutral auction house is not saved.

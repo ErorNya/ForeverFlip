@@ -599,5 +599,67 @@ class MerchantTests(unittest.TestCase):
         ''')
 
 
+class RouteMerchantTests(unittest.TestCase):
+    """A merchant between the veins of the player's own route."""
+
+    WAY = MerchantTests.SELL + '''
+    local wide,high=T.size(1429)
+    function vein(x,y) return {map=1429,x=x*wide,y=y*high,group='ore'} end
+    function shop(id) local p=F.FarmStock.person(id) local w,h=T.size(p.map) return {map=p.map,x=p.x*w,y=p.y*h,group='shop',npc=id} end
+    way=T.packRoute({vein(0.5,0.5),shop(1302),vein(0.6,0.6),vein(0.4,0.6)})
+    r=P.start({map=1429,what='ore',way=way}) run(1)
+    function mine(x,y) ride(1429,x,y,20) loot('GameObject',1731,{{2770,3}}) run(1) end
+    '''
+
+    def test_the_arrow_leads_to_him_in_his_turn(self):
+        ride(self.WAY + '''
+        assert(#T.trail.stops==4 and T.trail.stops[2].npc==1302 and T.goal().kind=='node') mine(0.5,0.5)
+        local g=T.goal() assert(g.kind=='shop' and g.npc==1302 and g.name=='Bernard Gump' and g.map==1453 and not T.detour(),g.kind)
+        assert(r.stops==1 and r.found==1)
+        npc=1302 assert(T.wanted()[785],'marked in his window before the run hears of it')
+        visit(1302,{{id=785,price=80,available=2}}) assert(T.shop() and T.shop().kind=='stock' and P.question()=='shop') away()
+        assert(T.trail.at==3 and T.goal().kind=='node' and r.stops==1 and r.marks=='1','he is no stop with a vein')
+        T.skip() T.skip() assert(T.trail.lap==2 and T.trail.at==1) T.skip()
+        assert(T.trail.at==3,'once in a run is enough, not '..T.trail.at)
+        ''')
+
+    def test_a_vein_on_the_way_to_him_does_not_drop_him(self):
+        ride(self.WAY + '''
+        local id=F.FarmStock.onMap(1429)[1].npc P.finish()
+        r=P.start({map=1429,what='ore',way=T.packRoute({vein(0.5,0.5),shop(id),vein(0.6,0.6),vein(0.4,0.6)})}) run(1)
+        mine(0.5,0.5) assert(T.goal().npc==id) mine(0.6,0.6)
+        assert(r.found==2 and T.goal().npc==id,'still to visit') visit(id,{{id=785,price=80,available=2}}) away()
+        assert(T.trail.at==4,'and the vein that was mined meanwhile is done, not '..T.trail.at)
+        ''')
+
+    def test_standing_at_a_later_stop_does_not_drop_him(self):
+        ride(self.WAY + '''
+        ride(1429,0.6,0.6,20) run(1) assert(T.trail.at<=2,'not past the merchant: '..T.trail.at)
+        ''')
+
+    def test_a_vein_beside_him_counts(self):
+        ride(self.WAY + '''
+        local p for _,w in ipairs(F.FarmStock.onMap(1429)) do p=p or w end
+        P.finish() r=P.start({map=1429,what='ore',way=T.packRoute({shop(p.npc),vein(0.9,0.1),vein(0.1,0.9)})}) run(1)
+        mine(p.x,p.y) assert(r.found==1 and T.goal().kind=='shop' and T.goal().npc==p.npc,'the vein, not the merchant')
+        visit(p.npc,{{id=2589,price=1}}) assert(not T.shop(),'he had nothing to sell that pays, so there is nothing to ask') away()
+        assert(T.trail.at==2 and not r.goods)
+        ''')
+
+    def test_he_can_be_skipped_and_visited_early(self):
+        ride(self.WAY + '''
+        visit(1302,{{id=785,price=80,available=2}}) assert(T.shop().kind=='stock') away()
+        assert(T.trail.at==1 and T.goal().kind=='node') T.skip() assert(T.trail.at==3,'already visited')
+        P.finish() r=P.start({map=1429,what='ore',way=way}) T.skip() assert(T.goal().kind=='shop','a new run asks him again')
+        local stops=r.stops T.skip() assert(T.trail.at==3 and r.stops==stops,'no empty stop')
+        ''')
+
+    def test_a_reload_remembers_him(self):
+        ride(self.WAY + '''
+        T.skip() visit(1302,{{id=785,price=80,available=2}}) away() T.lay(r) assert(T.trail.at==3)
+        T.skip() T.skip() T.skip() assert(T.trail.at==3)
+        ''')
+
+
 if __name__ == '__main__':
     unittest.main()

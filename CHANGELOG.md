@@ -55,6 +55,10 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
   you want in the order you want to ride them, in one zone or across several, and **Start run** follows that route. **Only what I can gather** shows or hides what your skill is not
   enough for. Every **Map** button of Farm and of the card leads to this page. Ore is blue and herbs are pink, with a dark rim, because on the brown and green maps of the game softer colours
   could not be told from the ground.
+- **Build route lays a route through the whole zone with one click.** Open the map of the zone you want to farm, choose **All**, **Ore**, **Herbs** or **Merchants** under **Places**, and press it. The
+  route starts at the stop nearest to you, leaves out what your skill is not enough for and is yours to change: a click on a stop takes it off, and **Undo** brings back the route from before. It goes
+  only to merchants whose goods pay now, because the others would be a detour for nothing. In a run the arrow leads to each of them in turn, once, and the card names what to buy there. A route of
+  merchants alone ends at the auction house. A route can have 500 stops, up from 100, because the largest zone has 414. On a route of more than 30 stops the map numbers every tenth one.
 - **The mouse wheel zooms the Farm map.** It goes in at the pointer, up to almost five times, so places that stand close together come apart. Drag the enlarged map to look around; the dots keep
   their size.
 - **The map shows merchants too.** They are square with a bag on them: golden when something there pays now, grey when nothing does. Point at one to see his goods, their cost and profit, and click

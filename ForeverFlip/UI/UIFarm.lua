@@ -45,11 +45,11 @@ function ACTS.begin(goal, _, look)
 end
 
 function ACTS.route(_, _, look)
-    local stops = T.route()
-    if stops[2] then
-        local goal = { map = stops[1].map, what = T.routeWhat(stops), way = T.packRoute(stops) }
-        began(Farm.start(goal, limit()), look)
-    end
+    began(P.startRoute(), look)
+end
+
+function ACTS.build()
+    V.build()
 end
 
 -- To a merchant, and with no one to visit to the auction house: the card leads there as it leads to a vein.
@@ -103,9 +103,8 @@ end
 -- The loop the addon worked out becomes the player's own route, to add and take off stops.
 function ACTS.copyloop(map, _, look)
     local stops = {}
-    for i = 1, math.min(#map.stops, T.MOST) do
-        local s = map.stops[i]
-        stops[i] = { map = map.map, x = s.x, y = s.y, n = 1, group = UI.common.farmMap.groupOf(map.map, map.what, s) }
+    for i, s in ipairs(F.FarmRoute.most(map.stops, T.MOST)) do
+        stops[i] = { map = map.map, x = s.x, y = s.y, n = 1, group = T.groupAt(map.map, map.what, s) }
     end
     T.keepRoute(stops)
     showMap(look, map.map)
@@ -637,7 +636,10 @@ function C.start()
         return
     end
     started = true
+    -- A route being built waits for one of these.
+    F.Engine.listen("farmWay", V.goOn)
     F.Engine.listen("farmPlan", function()
+        V.goOn()
         F.Engine.changed(true)
     end)
     -- A stop, a piece of loot or a new word about a zone: a Farm page that is open shows it.

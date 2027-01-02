@@ -284,9 +284,9 @@ No migration was needed: the table is made on the first use, and an older versio
 
 | Field | Content |
 |---|---|
-| `run`, `visit` | The run under way and the visit to a dungeon: time, stops, loot. They end as an entry of `sessions`. A run has `way` when it follows a route of the player's own, `buy` for the merchants still ahead (`npc`, place, items, units, prices), `what = "shop"` when it has merchants alone, and `house` on the way to the auction house after them. |
+| `run`, `visit` | The run under way and the visit to a dungeon: time, stops, loot. They end as an entry of `sessions`. A run has `way` when it follows a route of the player's own, `buy` for the merchants still ahead (`npc`, place, items, units, prices), `asked[npc]` for those of its route it has been to, `what = "shop"` when it has merchants alone, and `house` on the way to the auction house after them. |
 | `held` | Up to five runs set aside for another one, the last one first, in the form of `run`. |
-| `route` | The player's own route as text, up to 100 stops: `"map,stops:"` for each stretch in one zone, then the spot and the kind of each stop. |
+| `route` | The player's own route as text, up to 500 stops: `"map,stops:"` for each stretch in one zone, then five characters a stop: the spot and `o` for ore or `h` for herbs, or the number of a merchant and `m`. |
 | `sessions` | The last 100 runs and visits, newest first: start, seconds, owner, house, zone, material, what was expected, repairs, stops, the route of its own if it had one (`way`), and the loot as text with the units sold and what they brought. |
 | `loot` | `loot[day]` = one line for each item, source and place, for 30 days of the player's own clock. The first letter is the source: `m` mined, `h` picked, `s` skinned, `e` enemies, `c` chest, `q` quest, `f` fished, `i` out of another item, `o` anything else. |
 | `rates` | `rates[map][material] = { secs, stops, found, got }`: what the player brings from a material in a zone. More than six hours fade. |

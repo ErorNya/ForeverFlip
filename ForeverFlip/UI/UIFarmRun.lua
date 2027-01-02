@@ -88,10 +88,10 @@ end
 local STANDS = { ore = 2770, herb = 2447, both = 2770, cloth = 2589, fish = 6291, skin = 2318 }
 local COINS = 133784
 local function iconOf(run)
-    local buy = run.buy and run.buy[1]
-    if buy then
-        local shop = T.shop()
-        return icon(shop and shop.offer and shop.offer.id or buy.items[1])
+    local buy, shop = T.errand(), T.shop()
+    local good = shop and shop.offer and shop.offer.id or buy and buy.items[1]
+    if good then
+        return icon(good)
     elseif run.what == "shop" then
         return COINS -- to the auction house with what was bought
     elseif type(run.what) == "number" then
@@ -841,10 +841,12 @@ function R.refresh()
     if goal and goal.kind == "shop" then
         -- On the way a guess, at his window the sum of its rows.
         local shop = T.shop()
-        local there = T.merchant == goal.npc
+        local there, buy = T.merchant == goal.npc, T.errand()
+        local gain = buy and buy.gain or 0
         w.rate:SetText(
             there and (shop and shop.gain and string.format(L("%s here"), U.tableMoney(shop.gain)) or "")
-                or string.format(L("maybe %s"), money(run.buy[1].gain or 0))
+                or gain > 0 and string.format(L("maybe %s"), money(gain))
+                or ""
         )
     elseif errand or goal and goal.kind == "mail" then
         w.rate:SetText("")
