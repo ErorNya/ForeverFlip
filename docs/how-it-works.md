@@ -676,6 +676,9 @@ the page of every strategy. Crafting and Levelling have none, and neither does t
 - Resale, Market reset, To vendor and Disenchant filter the route the page shows (`DealAll.list`), and the
   numbers in the menu count the same rows (`DealAll.countRoutes`). `DealAll.buyFilter` keeps **Buy first** and **Buy next**
   off a hidden lot. Neither asks for "ready", because both check a lot before they buy it.
+- **Buy first** works on the pages in `Trade.RUN_PAGES`, To vendor and Disenchant. The run keeps the page it began on (`T.run.route`) and ends when
+  that page is left. It also skips what the limits of the profile hide (`Deals.profileAllows`). A full scan names no auction IDs, so unchecked gear counts
+  in the button, and the run's own check brings the ID before a click buys it.
 - A row being checked or bought stays on its page, because a check clears the figures the filters read. A deal opened from its banner
   stays while it is selected.
 - **Check all** on these pages, on Bids and in Simple mode also checks the offers that only wait for a check (`unready`). On All it checks the visible rows.
@@ -1187,6 +1190,18 @@ Every merchant price seen is remembered (`F.db.merchantPrices`) as a material pr
    auctions in every house. The missing units give the crafts, and `Crafting.restockNeeds` the materials for all of them.
 8. **Material into a craft.** The Craft way of Selling takes only as many units as the product's sales use up in `Crafting.PLAN_DAYS`
    (one day), and the rest gets its next best way. There is no limit while the product goes to a merchant or its sales are not measured.
+9. **Quality ranks** (`CraftRanks.lua`, Retail only).
+   - The crafter's skill decides the rank that comes out, and better materials add to it. `C_TradeSkillUI.GetCraftingOperationInfo` tells the skill, the rank, where the next one starts and the
+     concentration it would take, for one choice of materials and only with the profession window open. For a learned recipe it is asked about every choice of whole slots, up to 32, and above
+     that about each better material alone and the best of the first slots together. The questions fill what is left of a frame. On the next visit one question is enough while the skill is the same.
+   - What a unit of a material adds to the skill comes from the answers. The cheapest mix for a rank starts with the cheapest material of every slot and exchanges the units that buy skill for the
+     least gold (`mix`). It aims one point of skill above the start of the rank, because the game rounds each answer. Whole choices the game answered itself compete with it.
+     A test compares it with every mix there is: at random prices it stayed within 6% of the cheapest.
+   - Each rank has its own item (gear: its own item level) and so its own price, sales and profit. The row stands for the player's choice, else for the rank with the most profit without concentration.
+   - Concentration raises the result by one rank. `perPoint` = (profit with it − the best profit without it, or 0 if that is a loss) ÷ points. The choice of materials with the most gold a point
+     counts for each rank. For a mix the points are those of the nearest whole choice with less skill, so it can take less than shown, not more.
+   - A material the player makes is counted in the rank the recipe asks for. Restock counts the product in all ranks.
+   - The panel beside the profession window asks the game about the mix it shows. If that falls short, the recipe keeps more skill in hand from then on, and if the skill itself has changed, it is read again.
 
 **Buy materials** on Crafting and Levelling uses a separate order for each material.
 A material cheaper to make is replaced by its own materials. The addon checks live listings

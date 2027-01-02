@@ -769,7 +769,7 @@ function E.emit(event, ...)
 end
 
 -- What the screen shows, for services that pace their work by it, read when asked: { frame (the
--- window exists), shown, section, filter, selected, selectedAt, buyHoverKey, vendorOrder, onlyDeals:
+-- window exists), shown, section, filter, selected, selectedAt, buyHoverKey, runOrder, onlyDeals:
 -- the keys the quick filter of the Deals page leaves, nil when it is empty or not on screen }. The
 -- UI registers the reader (E.screenReader); without one nothing is shown. Read it, never keep it.
 local noScreen = { frame = false, shown = false }
@@ -1292,6 +1292,13 @@ local function readRecipes(now)
     end
 end
 
+-- The ranks of those recipes, a few questions a frame (CraftRanks).
+local function readRanks(deadline)
+    if F.CraftRanks.work(deadline) then
+        F.UI.common.refreshProfession()
+    end
+end
+
 local function traceArgs(event, ...)
     if E.TRACE_NAME_ONLY[event] then
         return ""
@@ -1427,7 +1434,7 @@ local function filesMissing()
         or not trade.prepareStart
         or not (ui.buildInsight and ui.createShop and ui.createBids)
         or not (F.FarmRoute and F.Farm and F.FarmWalk and F.FarmTrip and F.FarmStock and F.FarmShare and F.FarmPlan and F.FarmView)
-        or not F.FarmAddons
+        or not (F.FarmAddons and F.CraftRanks)
         or not (
             ui.createFarm
             and ui.createFarmSettings
@@ -2210,6 +2217,7 @@ function E.handle(event, ...)
         mailChanged(event)
     elseif event == "TRADE_SKILL_CLOSE" then
         E.recipesAt, E.recipesDue, E.recipeRetries = nil, nil, nil
+        F.CraftRanks.stop()
     elseif event == "TRADE_SKILL_ITEM_CRAFTED_RESULT" then
         F.Crafting.onResult(...)
         return -- booked a moment later (F.Crafting.settle), which redraws the window
@@ -2832,6 +2840,7 @@ function E.update(elapsed)
         part(dev, "UI.sort.step", F.UI.sortStep)
     end
     runDue(dev, F.DealAll.due and not navigating, "DealAll.step", F.DealAll.step)
+    runDue(dev, F.CraftRanks.working(), "CraftRanks.step", readRanks, workUntil)
     if F.FarmWalk.working() then
         part(dev, "FarmWalk.step", F.FarmWalk.work, workUntil)
     elseif F.FarmTrip.working() then
@@ -2987,7 +2996,7 @@ function E.keyBuyNext()
     end
     E.input()
     local T, UI = F.Trade, F.UI
-    -- Only the To-vendor page on screen takes the key for its run: a hidden window keeps the page
+    -- Only a page with a run (T.RUN_PAGES) on screen takes the key for it: a hidden window keeps the page
     -- it showed last, and the key then buys the best deal like on any other page.
     local screen = E.screen()
     if shoppingKey(screen) then
@@ -2997,7 +3006,7 @@ function E.keyBuyNext()
     if reviewSelected(selected, mode) then
         return
     end
-    if UI and screen.section == "deals" and screen.filter == "vendor" and onScreen() then
+    if UI and screen.section == "deals" and T.RUN_PAGES[screen.filter] and onScreen() then
         local ok, why = T.runClick()
         if not ok then
             E.notify(why)

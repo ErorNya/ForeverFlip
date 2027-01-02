@@ -9,7 +9,28 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ## [Unreleased]
 
+### Added
+
+- **Crafting on Retail prices every quality rank you can make.** Until now each craft took the cheapest materials and the price of the lowest rank, so a flask you make at rank 3 was counted as rank 1.
+  The list now works out the cheapest materials for each rank your skill reaches, mixing two ranks of a material where that costs less, and shows the rank that brings the most gold. The rank stands
+  behind the name of the product and of each material. Hover over a recipe to compare its ranks.
+- **Crafting on Retail says where concentration earns most.** **Gold a point** has the place of **Up to**: it is what one point of concentration adds to the best craft without it. Click the column
+  and spend your points on the recipes at the top. The hover says how many points a craft takes, and how many crafts yours are enough for. A plan with concentration ends when they run out.
+- **Choose the rank to make.** Select a recipe and click **Best rank** under the list to go through the others, with and without concentration. Buy materials, the plan, Restock and the panel
+  beside the profession window follow your choice. Point at the figures of that panel to see how many materials of each rank to put in, because the game does not fill in a mix by itself.
+
+  **Open each of your Retail professions once** after the update, so that Forever Flip can ask the game about your skill. Do it again when you learn a specialisation or change your tools. Restart the
+  game once to load the new file. The counts leave out multicraft, resourcefulness, finishing reagents, crafting orders and enchants the game names no item for.
+- **Disenchant has Buy first.** Until now you selected every piece and pressed Buy, or used a key binding. The button buys the top row of the table as you have it sorted, one auction per click, and checks the
+  next one while you click. **Stop** ends it, so you take as many as you want. The key for the next best deal follows it on this page too. The game sells gear one auction per click, so a whole
+  list at once is not possible.
+
 ### Fixed
+
+- **Retail recipes whose materials are needed in different amounts are counted right.** Where a slot takes 10 of one material or 2 of another, both were counted as 10.
+- **Buy first on To vendor takes gear right after a full scan.** It left weapons and armor out until Check all had read them, so its number counted only goods that
+  stack. Now it counts gear too and checks each piece before the click that buys it.
+- **Buy first no longer buys what your profile hides.** With **Only deals within profile limits** on, it went on to rows the page did not show once the shown ones were bought.
 
 - **Sync installs the addon again.** Every Sync refused the addon of 0x40b2 with *the release's TOC lists a missing file: Data/PlacesForever.lua* and kept the version you had, because the
   addon's file list marked five Farm files as being for one of the two games and Sync took the mark for a part of the name. The list has no such marks any more, so the Sync you already have

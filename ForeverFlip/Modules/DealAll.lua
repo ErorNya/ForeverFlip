@@ -398,7 +398,7 @@ local function buyReady(d, rules)
     local run = F.Trade.run
     return inUse(d, rules)
         or rules.view.selected == d.key and F.Trade.canBuy(d)
-        or run ~= nil and run.key == d.key and d.mode == "vendor" and not d.review
+        or run ~= nil and run.key == d.key and d.mode == run.route and not d.review
 end
 
 -- Whether a resale has the sales and the Sale chance the filters ask for, kept for each deal. Every redraw of any page

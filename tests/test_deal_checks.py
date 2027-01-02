@@ -44,9 +44,10 @@ class ScanWaitTests(unittest.TestCase):
 
     def test_the_buy_run_frame_step_waits(self):
         run(self.WAIT + '''UI.show('deals:vendor'); UI.refresh()
-        T.run = { skipped = {}, bought = 0, clicked = now } -- a run, then only frames
+        T.run = { route = 'vendor', skipped = {}, bought = 0, clicked = now } -- a run, then only frames
         local before = searches()
         run(0.5)
+        assert(T.run and T.run.key, 'the run goes on')
         assert(searches() == before and not D.search, 'no check of the run from a frame')''')
 
     def test_check_all_promoted_without_a_click_still_waits(self):

@@ -24,7 +24,7 @@ read_globals = {
     "AUCTIONATOR_SHOPPING_LISTS", "AddonCompartmentFrame", "Ambiguate", "AuctionHouseFrame", "Auctionator",
     "AutoLootMailItem", "AuxForeverAPI", "BANK_CONTAINER", "BackdropTemplateMixin", "BreakUpLargeNumbers",
     "BugGrabber", "BuyMerchantItem", "BuybackItem", "C_AddOnProfiler", "C_AddOns", "C_AuctionHouse",
-    "C_CVar", "C_ChatInfo", "C_Container", "C_CraftingOrders", "C_DurationUtil", "C_EncodingUtil",
+    "C_CVar", "C_ChatInfo", "C_Container", "C_CraftingOrders", "C_CurrencyInfo", "C_DurationUtil", "C_EncodingUtil",
     "C_GameRules", "C_Intl", "C_Item", "C_Map", "C_MapExplorationInfo", "C_MerchantFrame", "C_PlayerInfo", "C_QuestLog",
     "C_RestrictedActions",
     "C_Spell", "C_SpellBook", "C_SuperTrack", "C_Texture", "C_Timer", "C_TooltipInfo", "C_TradeSkillUI",

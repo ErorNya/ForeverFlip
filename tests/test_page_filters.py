@@ -212,7 +212,7 @@ class BuyTests(unittest.TestCase):
                 -- Both check a lot before they buy it, so a lot without a check is theirs to take.
                 s.allReadyOnly = true; redraw()
                 assert(keys('vendor') == 'c:2' and T.runCount() == 2, T.runCount())
-                T.run = { key = 'c:3', skipped = {}, bought = 0, clicked = now }
+                T.run = { route = 'vendor', key = 'c:3', skipped = {}, bought = 0, clicked = now }
                 assert(keys('vendor') == 'c:2 c:3', 'the lot of the next click is on the page')
                 T.run = nil''')
 

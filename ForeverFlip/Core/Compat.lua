@@ -847,6 +847,16 @@ function C.itemSpell(id)
     return ok and U.finite(spell) and spell or nil
 end
 
+-- How much of a currency the character has; 0 when unknown.
+function C.currency(id)
+    local read = C_CurrencyInfo and C_CurrencyInfo.GetCurrencyInfo
+    local ok, info
+    if read then
+        ok, info = pcall(read, id)
+    end
+    return ok and type(info) == "table" and U.finite(info.quantity) and info.quantity or 0
+end
+
 -- The icon of an item's crafting quality (its tier) as text, the way the game's own auction house writes it behind
 -- the name; nil for an item without one. A reagent's comes with its ID, a crafted piece's with the bonuses of its link.
 function C.tierIcon(id, link)

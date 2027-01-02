@@ -69,6 +69,7 @@ Modules\Analytics.lua
 Modules\Season.lua
 Modules\Merchant.lua
 Modules\Disenchant.lua
+Modules\CraftRanks.lua
 Modules\Crafting.lua
 Modules\Levelling.lua
 Modules\Bids.lua

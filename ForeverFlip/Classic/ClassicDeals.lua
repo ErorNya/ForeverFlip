@@ -253,7 +253,7 @@ ForeverFlip.classicWindow(function()
         UI.ignoreButton:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 6, 4)
         UI.dealSearch = UI.common.dealSearchBox(bar, 130)
         UI.dealSearch:SetPoint("LEFT", UI.ignoreButton, "RIGHT", 14, 0)
-        -- To vendor: every deal bought click after click (F.Trade.runClick). Each click buys one lot
+        -- To vendor and Disenchant: every deal bought click after click (F.Trade.runClick). Each click buys one lot
         -- (a commodity: one click asks the price, the next confirms); the next is checked meanwhile.
         UI.runButton = button(bar, "Buy first", 170, function()
             F.Engine.input()
@@ -276,7 +276,7 @@ ForeverFlip.classicWindow(function()
         UI.createMedianControls(bar)
     end
 
-    -- The count and totals under the table share their line with Buy first and Stop on To vendor: a
+    -- The count and totals under the table share their line with Buy first and Stop: a
     -- long total ("..., expected 33s") ran under them. The line ends before the leftmost one shown;
     -- what does not fit is cut with "..." and shown whole on hover. Without positions (before the
     -- first layout) the line keeps its own width.
@@ -382,9 +382,11 @@ ForeverFlip.classicWindow(function()
 
     -- The Buy first button: what the next click does, and how many deals are left.
     function UI.refreshRun()
-        local shown = UI.filter == "vendor"
+        local run = F.Trade.run
+        local here = run ~= nil and run.route == UI.filter
+        local shown = F.Trade.RUN_PAGES[UI.filter] and (here or not run) or false
         UI.runButton:SetShown(shown)
-        UI.runStop:SetShown(shown and F.Trade.run ~= nil)
+        UI.runStop:SetShown(here)
         if not shown then
             return
         end

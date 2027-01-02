@@ -64,7 +64,7 @@ local function learned(id)
     if T and T.GetRecipeInfo then
         local ok, info = pcall(T.GetRecipeInfo, id)
         if ok and type(info) == "table" and type(info.learned) == "boolean" then
-            return info.learned
+            return info.learned, info
         end
     end
     return nil -- the spell book is asked when the page is drawn (C.learnedMap), not saved
@@ -126,6 +126,16 @@ local function personal(T)
     return true
 end
 
+-- Units of one material a slot takes: on Retail the materials of a slot can differ in it.
+local function unitsIn(slot, id, required)
+    for _, one in ipairs(slot.variableQuantities or {}) do
+        if one.reagent.itemID == id then
+            return one.quantity
+        end
+    end
+    return required
+end
+
 local function ingredients(s)
     if type(s.reagentSlotSchematics) ~= "table" then
         return
@@ -142,7 +152,7 @@ local function ingredients(s)
                 or 1
             for _, reagent in ipairs(type(slot.reagents) == "table" and slot.reagents or {}) do
                 local id = type(reagent) == "table" and reagent.itemID
-                local qty = type(reagent) == "table" and reagent.quantity or required
+                local qty = type(reagent) == "table" and reagent.quantity or unitsIn(slot, id, required)
                 if validID(id) and validID(qty) and qty > 0 then
                     options[#options + 1] = { id, qty }
                 end
@@ -224,6 +234,7 @@ function C.learn()
     local c, now = F.Engine.char(), F.Engine.clock()
     c.cooldowns = c.cooldowns or {}
     local enchants = Enum.TradeskillRecipeType and Enum.TradeskillRecipeType.Enchant
+    F.CraftRanks.stop() -- the whole list is asked about anew
     for _, id in ipairs(ids) do
         if validID(id) then
             local got, s = pcall(T.GetRecipeSchematic, id, false)
@@ -239,6 +250,8 @@ function C.learn()
                 local r, slots = ingredients(s)
                 if r then
                     lineless[id] = nil
+                    local isLearned, info = learned(id)
+                    local ranks = saved[id] and saved[id].ranks
                     saved[id] = {
                         name = type(s.name) == "string" and s.name or nil,
                         line = lineFromGame(id) or saved[id] and saved[id].line,
@@ -246,11 +259,15 @@ function C.learn()
                         n = validID(s.quantityMin) and s.quantityMin or 1,
                         nMax = validID(s.quantityMax) and s.quantityMax
                             or (validID(s.quantityMin) and s.quantityMin or 1),
-                        learned = learned(id),
+                        learned = isLearned,
                         r = r,
                         slots = slots,
                         enchant = enchant,
+                        ranks = ranks,
                     }
+                    if info then
+                        F.CraftRanks.want(id, saved[id], s, info)
+                    end
                     n = n + 1
                     if T.GetRecipeCooldown then
                         readCooldown(c.cooldowns, id, saved[id].learned or knowsSpell(id), now)
@@ -266,6 +283,11 @@ function C.learn()
         F.Engine.changed()
     end
     return n, loading
+end
+
+-- The rows and the index of the recipes are made anew: what a recipe makes or takes has changed.
+function C.forgetRows()
+    C.kept, C.few = nil, nil
 end
 
 -- Prices merchants ask, remembered from merchant windows (per unit). The game's price is after the
@@ -445,7 +467,9 @@ function C.listed(rows, keep, cooling)
     local out, line, now = {}, C.craftLine(), F.Engine.clock()
     local paying = F.db.settings.craftProfitOnly
     for _, row in ipairs(rows) do
-        local pays = not paying or U.finite(row.profit) and row.profit > 0
+        local pays = not paying
+            or U.finite(row.profit) and row.profit > 0
+            or row.focus and row.focus.profit and row.focus.profit > 0
         if keep ~= nil and row.id == keep or pays and passes(row.id, line, now, cooling) then
             out[#out + 1] = row
         end
@@ -500,10 +524,12 @@ function C.keys(rows, firstOnly)
         return firstOnly and #out > 0
     end
     for _, row in ipairs(rows or C.profits()) do
-        if add(row.out) then
-            return out
-        end
         local r = saved[row.id]
+        for _, id in ipairs(r and F.CraftRanks.products(r, true) or { row.out }) do
+            if add(id) then
+                return out
+            end
+        end
         if r and type(r.slots) == "table" and #r.slots > 0 then
             for _, slot in ipairs(r.slots) do
                 for _, option in ipairs(slot.options or {}) do
@@ -715,9 +741,13 @@ function C.context(learnedMap)
     table.sort(ctx.ids)
     for _, id in ipairs(ctx.ids) do
         local r = saved[id]
-        link(ctx.products, r.out, id)
+        for _, item in ipairs(F.CraftRanks.products(r, true)) do
+            link(ctx.products, item, id)
+        end
         if learnedMap[id] ~= false and not C.COOLDOWN[id] and r.out and r.r then
-            link(ctx.by, r.out, r)
+            for _, item in ipairs(F.CraftRanks.products(r)) do
+                link(ctx.by, item, r)
+            end
         end
         for _, slot in ipairs(recipeSlots(r)) do
             for _, option in ipairs(slot.options or {}) do
@@ -745,7 +775,46 @@ local function addInputs(inputs, children, qty)
     end
 end
 
-local function priced(history, id, ctx, depth, seen, trace, prices)
+local priced
+
+-- Every option of the recipe's slots that has a price, for a recipe whose product has ranks; nil and the item of the
+-- first slot without one.
+local function offersOf(history, r, ctx, depth, seen, trace, prices)
+    local offers = {}
+    for i, slot in ipairs(recipeSlots(r)) do
+        local list = {}
+        for at, option in ipairs(slot.options or {}) do
+            if not seen[option[1]] then
+                local unit, _, recipe, limited, nested = priced(history, option[1], ctx, depth, seen, trace, prices)
+                if unit then
+                    list[#list + 1] = {
+                        option[1],
+                        option[2] or 1,
+                        at = at,
+                        unit = unit,
+                        recipe = recipe,
+                        limited = limited,
+                        nested = nested,
+                    }
+                end
+            end
+        end
+        if not list[1] then
+            return nil, slot.options and slot.options[1] and slot.options[1][1]
+        end
+        offers[i] = list
+    end
+    return offers
+end
+
+-- The cheapest materials that make the item `id`, one of the ranks of the recipe's product.
+local function rankMaterials(history, r, id, ctx, depth, seen, trace, prices)
+    local rank = F.CraftRanks.rankOf(r.ranks, id)
+    local offers = rank and offersOf(history, r, ctx, depth, seen, trace, prices)
+    return offers and F.CraftRanks.choices(r.ranks, offers)[rank], offers
+end
+
+function priced(history, id, ctx, depth, seen, trace, prices)
     -- One pass can price the same reagent hundreds of times. Share only the
     -- direct quote. The winning craft still depends on the path through the recipe.
     local quote = prices and prices[id]
@@ -766,7 +835,23 @@ local function priced(history, id, ctx, depth, seen, trace, prices)
             local total, boundary = 0, nil
             local used = trace and {}
             local made = math.max(1, r.n or 1)
-            for _, slot in ipairs(recipeSlots(r)) do
+            local ranked = r.ranks and r.ranks.items
+            if ranked then
+                local choice, offers = rankMaterials(history, r, id, ctx, depth + 1, seen, trace, prices)
+                total = choice and choice.cost
+                if choice then
+                    F.CraftRanks.materials(choice, offers, function(offer, units)
+                        boundary = boundary or offer.limited
+                        if used then
+                            addInput(used, offer[1], units / made, offer.unit * units / made)
+                            if offer.nested then
+                                addInputs(used, offer.nested, units / made)
+                            end
+                        end
+                    end)
+                end
+            end
+            for _, slot in ipairs(not ranked and recipeSlots(r) or {}) do
                 local best, qty, limit, material, children
                 for _, option in ipairs(slot.options or {}) do
                     if not seen[option[1]] then
@@ -810,9 +895,20 @@ function C.materialCost(history, id, ctx, product)
 end
 
 -- Pick the cheapest usable alternative in one schematic slot. A missing price keeps
--- the slot unresolved instead of silently choosing the first reagent.
-local function chooseMaterials(history, r, ctx, depth, seen)
+-- the slot unresolved instead of silently choosing the first reagent. `id`: the item to make, whose rank
+-- decides the materials of a recipe with ranks.
+local function chooseMaterials(history, r, ctx, depth, seen, id)
     local chosen = {}
+    if r.ranks and r.ranks.items then
+        local choice, offers = rankMaterials(history, r, id, ctx, depth, seen)
+        if not choice then
+            return nil
+        end
+        F.CraftRanks.materials(choice, offers, function(offer, units)
+            chosen[#chosen + 1] = { offer[1], units, unit = offer.unit, recipe = offer.recipe, limited = offer.limited }
+        end)
+        return chosen
+    end
     for _, slot in ipairs(recipeSlots(r)) do
         local best
         for _, option in ipairs(slot.options or {}) do
@@ -840,9 +936,10 @@ local function consumers(ctx, id, affected, visited, depth)
     visited[id] = depth
     for _, recipe in ipairs(ctx.users[id] or {}) do
         affected[recipe] = true
-        local product = ctx.recipe[recipe].out
-        if product and depth < C.CRAFT_DEPTH and ctx.learned[recipe] ~= false and not C.COOLDOWN[recipe] then
-            consumers(ctx, product, affected, visited, depth + 1)
+        if depth < C.CRAFT_DEPTH and ctx.learned[recipe] ~= false and not C.COOLDOWN[recipe] then
+            for _, product in ipairs(F.CraftRanks.products(ctx.recipe[recipe])) do
+                consumers(ctx, product, affected, visited, depth + 1)
+            end
         end
     end
 end
@@ -1111,8 +1208,11 @@ function C.costToMake(id)
         local row = few.ctx.learned[recipe] ~= false and rowFor(few, recipe)
         if row and row.learned and not row.missing then
             local n = math.max(1, row.n or 1)
-            if not each or row.cost / n < each then
-                each, profit = row.cost / n, row.profit and row.profit / n
+            -- Of a recipe with ranks the choice that makes this item; without concentration, which buys no second craft.
+            for _, made in ipairs(row.ranks or { row }) do
+                if (not row.ranks or made.out == id and not made.points) and (not each or made.cost / n < each) then
+                    each, profit = made.cost / n, made.profit and made.profit / n
+                end
             end
         end
     end
@@ -1193,11 +1293,143 @@ local function mergePrices(previous, changed)
     return out
 end
 
+-- What the products of one craft bring when `cost` paid for them: fills `row` (out, n) in.
+local function sell(row, key, cost, history, now)
+    local out = row.out
+    local price, h = F.Deals.sellPriceOf(key, history)
+    local vendor = F.AH.vendorPrice(out)
+    local auction, perDay, deposit
+    if price then
+        local s = key and F.Deals.rateOf(key, h, price, now, row.n) or {}
+        perDay = s.known and s.perDay or nil
+        local kind = key and U.parseKey(key)
+        local left, _, paid, hours = F.Market.auctionNet(out, kind and kind.kind, key, price, row.n)
+        auction, deposit, row.hours = left, paid, hours
+        -- The chance of the listing time whose deposit is counted, as on Selling. For the longest one it read 100%
+        -- beside the deposit of 2 hours, in which 71% was right.
+        row.saleChance, row.approx = F.Deals.saleChanceOf(key, price, row.n, now, nil, hours)
+        -- Watched long enough and nobody bought one: its asking price earns nothing.
+        if perDay == 0 and (F.Market.watched(h) or F.Market.watched({ sales = h and h.flow })) then
+            auction, row.saleChance, row.neverSold = nil, nil, true
+        end
+    end
+    local vendorValue = vendor and vendor * row.n or nil
+    if auction and (not vendorValue or auction > vendorValue) then
+        row.value, row.route = auction, "auction"
+    elseif vendorValue then
+        row.value, row.route = vendorValue, "vendor"
+    end
+    -- The same rule as Selling's Best (Trade.sellWay): when both routes pass their
+    -- thresholds, F.Market.routeVerdict decides, or leaves it open ("undecided").
+    if auction and vendorValue then
+        local n = math.max(1, row.n or 1)
+        local routes = F.Market.sellRoutes({
+            cost = cost / n,
+            vendor = vendor,
+            post = price,
+            net = auction / n,
+            lost = deposit / n,
+        }, n, F.db.settings)
+        local quality = key and F.Deals.qualityAt(key, price, now)
+        local verdict = F.Market.routeVerdict(routes, {
+            saleChance = row.saleChance,
+            reliable = quality and quality.reliable,
+        }, F.db.settings)
+        if verdict then
+            row.route = verdict.way
+            row.value = verdict.way == "vendor" and vendorValue or auction
+        end
+    end
+    if row.route then
+        row.exit = row.route == "vendor" and vendor or price
+        row.risk = row.route == "vendor" and 0 or deposit
+    end
+    row.cost, row.perDay, row.key = math.floor(cost), perDay, key
+    row.profit = row.value and row.value - row.cost or nil
+    return row
+end
+
+-- A choice of CraftRanks with its materials and what its products bring.
+local function rankRow(r, choice, offers, history, now)
+    local out, key = F.CraftRanks.product(r, choice.rank)
+    local row = { rank = choice.rank, points = choice.points, out = out, n = r.n, reagents = {} }
+    F.CraftRanks.materials(choice, offers, function(offer, units)
+        row.reagents[#row.reagents + 1] = { offer[1], units }
+        if offer.nested then
+            row.inputs = row.inputs or {}
+            addInputs(row.inputs, offer.nested, units)
+        end
+    end)
+    return sell(row, key, choice.cost, history, now)
+end
+
+-- The ranks of the recipe at the prices of now, the plain ones first, and the one the row stands for: the player's
+-- choice, else the one that brings most without concentration. Concentration comes back slowly, so what counts there is
+-- the gold a point adds to the best plain craft (`perPoint`), and the choice of materials that adds most is taken.
+local function ranksOf(id, r, offers, history, now)
+    local plain, focus = F.CraftRanks.choices(r.ranks, offers)
+    local list, best = {}, nil
+    for rank = 1, r.ranks.max do
+        if plain[rank] then
+            local row = rankRow(r, plain[rank], offers, history, now)
+            list[#list + 1] = row
+            if not best or (row.profit or -math.huge) > (best.profit or -math.huge) then
+                best = row
+            end
+        end
+    end
+    local without, lit = math.max(0, best and best.profit or 0), nil
+    for rank = 1, r.ranks.max do
+        local first, top, most
+        for _, choice in ipairs(focus) do
+            if choice.rank == rank then
+                first = first or rankRow(r, choice, offers, history, now)
+                local gain = first.value and (first.value - choice.cost - without) / choice.points
+                if not top or gain and gain > most then
+                    top, most = choice, gain
+                end
+            end
+        end
+        if top then
+            local row = rankRow(r, top, offers, history, now)
+            row.perPoint = row.profit and (row.profit - without) / row.points
+            list[#list + 1] = row
+            if row.perPoint and (not lit or row.perPoint > lit.perPoint) then
+                lit = row
+            end
+        end
+    end
+    local wanted, chosen = (F.Engine.char().craftRank or {})[id], nil
+    for _, row in ipairs(list) do
+        chosen = F.CraftRanks.name(row) == wanted and row or chosen
+    end
+    return list, chosen or best or list[1], chosen ~= nil, lit and lit.perPoint > 0 and lit or nil
+end
+
 -- What one craft of the recipe costs and brings, as a row of the Crafting page.
 function rowOf(id, r, ctx, history, now, prices)
     local cost, missing = 0, nil
     local reagents, inputs = {}, nil
     local seen = r.out and { [r.out] = true } or {}
+    if r.ranks then
+        for _, item in ipairs(F.CraftRanks.products(r, true)) do
+            seen[item] = true
+        end
+        local offers, lacking = offersOf(history, r, ctx, 0, seen, true, prices)
+        local list, stands, chosen, focus
+        if offers then
+            list, stands, chosen, focus = ranksOf(id, r, offers, history, now)
+        end
+        if not stands then
+            lacking, list = lacking or r.r[1][1], nil
+        end
+        local row = { id = id, name = r.name, nMax = r.nMax or r.n, missing = lacking, ranks = list, focus = focus }
+        for field, value in pairs(stands or { out = r.out, n = r.n, reagents = { { lacking, 1 } } }) do
+            row[field] = value
+        end
+        row.chosen, row.link = chosen, r.ranks.links and r.ranks.links[row.rank] or nil
+        return row
+    end
     for _, slot in ipairs(recipeSlots(r)) do
         local best
         for _, option in ipairs(slot.options or {}) do
@@ -1231,60 +1463,7 @@ function rowOf(id, r, ctx, history, now, prices)
         reagents = reagents,
         inputs = inputs,
     }
-    if not missing then
-        local price, h = F.Deals.sellPriceOf(F.AH.keyFor(r.out), history)
-        local vendor = F.AH.vendorPrice(r.out)
-        local auction, perDay, deposit
-        local key = F.AH.keyFor(r.out)
-        if price then
-            local s = key and F.Deals.rateOf(key, h, price, now, r.n) or {}
-            perDay = s.known and s.perDay or nil
-            local kind = key and U.parseKey(key)
-            local left, _, paid, hours = F.Market.auctionNet(r.out, kind and kind.kind, key, price, r.n)
-            auction, deposit, row.hours = left, paid, hours
-            -- The chance of the listing time whose deposit is counted, as on Selling. For the longest one it read 100%
-            -- beside the deposit of 2 hours, in which 71% was right.
-            row.saleChance, row.approx = F.Deals.saleChanceOf(key, price, r.n, now, nil, hours)
-            -- Watched long enough and nobody bought one: its asking price earns nothing.
-            if perDay == 0 and (F.Market.watched(h) or F.Market.watched({ sales = h and h.flow })) then
-                auction, row.saleChance, row.neverSold = nil, nil, true
-            end
-        end
-        local vendorValue = vendor and vendor * r.n or nil
-        if auction and (not vendorValue or auction > vendorValue) then
-            row.value, row.route = auction, "auction"
-        elseif vendorValue then
-            row.value, row.route = vendorValue, "vendor"
-        end
-        -- The same rule as Selling's Best (Trade.sellWay): when both routes pass their
-        -- thresholds, F.Market.routeVerdict decides, or leaves it open ("undecided").
-        if auction and vendorValue then
-            local n = math.max(1, r.n or 1)
-            local routes = F.Market.sellRoutes({
-                cost = cost / n,
-                vendor = vendor,
-                post = price,
-                net = auction / n,
-                lost = deposit / n,
-            }, n, F.db.settings)
-            local quality = key and F.Deals.qualityAt(key, price, now)
-            local verdict = F.Market.routeVerdict(routes, {
-                saleChance = row.saleChance,
-                reliable = quality and quality.reliable,
-            }, F.db.settings)
-            if verdict then
-                row.route = verdict.way
-                row.value = verdict.way == "vendor" and vendorValue or auction
-            end
-        end
-        if row.route then
-            row.exit = row.route == "vendor" and vendor or price
-            row.risk = row.route == "vendor" and 0 or deposit
-        end
-        row.cost, row.perDay, row.key = math.floor(cost), perDay, key
-        row.profit = row.value and row.value - row.cost or nil
-    end
-    return row
+    return missing and row or sell(row, F.AH.keyFor(r.out), cost, history, now)
 end
 
 function C.computeProfits(countUnlearned, now, history, partial)
@@ -1322,6 +1501,13 @@ function C.craftCard(id, crafts)
         return nil
     end
     local row = C.craftRow(id, r, {})
+    local wrong = F.CraftRanks.check(id, r, row)
+    if wrong == "margin" then
+        C.forgetRows()
+        row = C.craftRow(id, r, {})
+    elseif wrong then
+        F.Engine.recipesDue = GetTime() -- read again in the next frame
+    end
     local needs, short = {}, {}
     row.lacks, row.kinds = 0, 0
     -- Without a price for one of them the row stops there: the recipe names them all.
@@ -1377,12 +1563,23 @@ function C.inStock(id)
     return units
 end
 
+-- The same for the product of a recipe, in all of its ranks.
+function C.stockOf(r)
+    local units, counted = 0, {}
+    for _, id in ipairs(r.ranks and r.ranks.items or { r.out }) do
+        if not counted[id] then
+            counted[id], units = true, units + C.inStock(id)
+        end
+    end
+    return units
+end
+
 -- The products this character keeps and has too few of: { id, name, want, have, crafts }.
 function C.restock()
     local out = {}
     for id, want in pairs(F.Engine.char().keep or {}) do
         local r = recipes()[id]
-        local have = r and C.inStock(r.out)
+        local have = r and C.stockOf(r)
         if have and have < want then
             out[#out + 1] = {
                 id = id,
@@ -1403,7 +1600,9 @@ end
 function C.restockNeeds(list)
     local needs = {}
     for _, e in ipairs(list) do
-        for _, m in ipairs(recipes()[e.id].r) do
+        local r = recipes()[e.id]
+        local row = r.ranks and C.craftRow(e.id, r)
+        for _, m in ipairs(row and not row.missing and row.reagents or r.r) do
             needs[m[1]] = (needs[m[1]] or 0) + m[2] * e.crafts
         end
     end
@@ -1712,6 +1911,7 @@ end
 -- vendor) exceeds what its materials cost by C.PLAN_RETURN of it. The plan also ends at
 --   * a day of the product's sales, less the product held (auction route; one craft to try when
 --     the sales are not measured, none when nothing sells),
+--   * the concentration the character has, for a rank that takes some,
 --   * the lots listed, the money on hand (settings.spendShare of it), or C.PLAN_MAX crafts.
 -- Each material's price limit is the dearest unit the plan takes of it, so a shopping list entry
 -- buys exactly the lots that keep the crafts paying.
@@ -1855,7 +2055,7 @@ local function supplies(history, ctx, product, needs)
                 seen[id] = true
                 local recipe = route.recipe
                 if not route.inputs then
-                    local inputs = chooseMaterials(history, recipe, ctx, depth + 1, seen)
+                    local inputs = chooseMaterials(history, recipe, ctx, depth + 1, seen, id)
                     if not inputs then
                         return nil
                     end
@@ -1965,7 +2165,7 @@ function C.plan(recipeID, row, requested, opts)
         if not row.perDay then
             cap, capLimit = 1, "unknown_sales"
         else
-            local units = row.perDay * C.PLAN_DAYS - C.have(r.out)
+            local units = row.perDay * C.PLAN_DAYS - C.have(row.out)
             cap, capLimit = math.max(0, math.floor(units / made)), "sales"
             if cap > C.PLAN_MAX then
                 cap, capLimit = C.PLAN_MAX, "max" -- a busy market still ends at C.PLAN_MAX crafts
@@ -1981,12 +2181,18 @@ function C.plan(recipeID, row, requested, opts)
             capLimit = "selected"
         end
     end
+    if row.points and not opts.force then
+        local crafts = math.floor(F.CraftRanks.points(r.ranks.currency) / row.points)
+        if crafts < cap then
+            cap, capLimit = crafts, "concentration"
+        end
+    end
     local money = F.Deals.budget()
     local ctx = C.context()
-    local material, take, all, arrange = supplies(history, ctx, r.out)
+    local material, take, all, arrange = supplies(history, ctx, row.out)
     local selected = row.reagents
     if not selected or #selected == 0 then
-        selected = chooseMaterials(history, r, ctx, 0, { [r.out] = true })
+        selected = chooseMaterials(history, r, ctx, 0, { [r.out] = true }, r.out)
         if not selected then
             return nil, "missing"
         end

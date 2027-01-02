@@ -19,26 +19,26 @@ ForeverFlip.classicWindow(function()
     -- Crafting page ------------------------------------------------------------------------------------
     local CRAFT_ROWS = 14
     function UI.createCrafting(p)
+        local columns = {
+            { "Name" },
+            { "Materials", 86 },
+            { "Product", 86 },
+            { "Profit", 86 },
+            { "Est./day", 66 },
+            { "Sale chance", 96 },
+            { "Best", 70, "LEFT" },
+        }
+        if F.Compat.isRetail() then
+            local point = UI.common.POINT_COLUMN
+            columns[8] = { point[1], 86, nil, point[4] }
+        end
         local list = CreateFrame("Frame", nil, p)
         list:SetPoint("TOPLEFT", p, "TOPLEFT", 0, 0)
         list:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", 0, 128)
-        UI.craftTable = table_(
-            list,
-            {
-                { "Name" },
-                { "Materials", 86 },
-                { "Product", 86 },
-                { "Profit", 86 },
-                { "Est./day", 66 },
-                { "Sale chance", 96 },
-                { "Best", 70, "LEFT" },
-            },
-            CRAFT_ROWS,
-            function(row)
-                UI.craftSelected = row.recipe
-                UI.refresh()
-            end
-        )
+        UI.craftTable = table_(list, columns, CRAFT_ROWS, function(row)
+            UI.craftSelected = row.recipe
+            UI.refresh()
+        end)
         UI.craftTable.rowTooltip = function(row)
             if row.recipe then
                 UI.craftTooltip(row, row.recipe)
@@ -97,6 +97,11 @@ ForeverFlip.classicWindow(function()
         UI.craftCountLabel:Hide()
         UI.craftStop = button(bar, "Stop buying", 110, UI.stopMaterialRun)
         UI.craftStop:SetPoint("RIGHT", UI.craftShop, "LEFT", -8, 0)
+        -- Over Buy materials, whose crafts it changes.
+        UI.craftRank = UI.common.rankButton(bar, 156, function()
+            return not UI.materialRun and UI.craftSelected or nil
+        end)
+        UI.craftRank:SetPoint("BOTTOMRIGHT", UI.craftShop, "TOPRIGHT", 0, 2)
         UI.craftCountRecipe = nil
         UI.craftCount:SetScript("OnTextChanged", function(_, userInput)
             if userInput then
@@ -126,6 +131,10 @@ ForeverFlip.classicWindow(function()
                 local saleChance, approx = UI.common.craftChance(e)
                 r.cols[5]:SetText(approx and UI.saleChanceEstimateText(saleChance) or UI.saleChanceText(saleChance))
                 r.cols[6]:SetText(UI.routeLabel(e.route) or "")
+                if r.cols[7] then
+                    local gold_ = UI.common.pointGold(e)
+                    r.cols[7]:SetText(gold_ and U.tableMoney(gold_) or "-")
+                end
                 if UI.craftSelected and UI.craftSelected.id == e.id then
                     r.selected:Show()
                     UI.craftSelected = e
@@ -217,7 +226,16 @@ ForeverFlip.classicWindow(function()
         end
         local shown = F.Crafting.listed(recipes, UI.craftSelected and UI.craftSelected.id)
         local rows = UI.craftTable.sort(shown, function(e, column)
-            return ({ e.name, e.cost, e.value, e.profit, e.perDay, UI.common.craftChance(e) or -1, e.route })[column]
+            return ({
+                e.name,
+                e.cost,
+                e.value,
+                e.profit,
+                e.perDay,
+                UI.common.craftChance(e) or -1,
+                e.route,
+                UI.common.pointGold(e) or -1,
+            })[column]
         end)
         refreshCraftRows(rows, #recipes, recipes)
         UI.craftFilter.sync()
@@ -229,6 +247,7 @@ ForeverFlip.classicWindow(function()
         )
         UI.craftHideButton.fitWidth() -- the count and the Ukrainian label must stay inside the button
         refreshCraftSelection(UI.craftSelected)
+        UI.craftRank.sync()
     end
 
     -- The plan of the selected recipe (F.Crafting.plan), in the lines under the table: how many crafts
@@ -239,6 +258,7 @@ ForeverFlip.classicWindow(function()
         no_sales = "the product hardly sells",
         unknown_sales = "its sales are not measured yet: one craft to try",
         price = "the next craft would not pay at the next lots' prices",
+        concentration = "the concentration you have now",
         no_profit = "it does not pay even with the cheapest materials",
         supply = "no more material is listed",
         money = "the money on hand",
@@ -255,6 +275,9 @@ ForeverFlip.classicWindow(function()
                 PLAN_LIMIT[plan.limit] or plan.limit
             ),
         }
+        for _, line in ipairs(UI.common.rankPlanLines(s)) do
+            lines[#lines + 1] = line
+        end
         if plan.crafts > 0 then
             -- Before the materials, because only four lines show without scrolling.
             for _, line in ipairs(UI.common.planSaleLines(s, plan)) do
@@ -262,7 +285,7 @@ ForeverFlip.classicWindow(function()
             end
             -- With what a self-made material is made of, because that is what has to be bought.
             for _, mat in ipairs(plan.all) do
-                local name = mat.name or ("#" .. mat.id)
+                local name = UI.common.tiered(mat.name or ("#" .. mat.id), mat.id)
                 local needed = mat.needed or 0
                 local line = string.format(
                     L("%s: %d needed, %d held, buy %d"),

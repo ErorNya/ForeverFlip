@@ -421,13 +421,13 @@ F.Engine.screenReader = function()
     if (page == "buy" or page == "sell" or page == "mine") and win.frame and win.frame:IsShown() then
         screen.covers, screen.shown, screen.frame, screen.housePage = true, true, true, page
         screen.section, screen.filter, screen.selected = page, nil, nil
-        screen.selectedAt, screen.buyHoverKey, screen.vendorOrder, screen.order = nil, nil, nil, nil
+        screen.selectedAt, screen.buyHoverKey, screen.runOrder, screen.order = nil, nil, nil, nil
         screen.pointer = win.frame.IsMouseOver and win.frame:IsMouseOver() or false
         return screen
     end
     screen.allRoute = UI.allRoute
     screen.section, screen.filter, screen.selected = UI.section, UI.filter, UI.selected
-    screen.selectedAt, screen.buyHoverKey, screen.vendorOrder = UI.selectedAt, UI.buyHoverKey, UI.vendorOrder
+    screen.selectedAt, screen.buyHoverKey, screen.runOrder = UI.selectedAt, UI.buyHoverKey, UI.runOrder
     screen.onlyDeals = screen.shown and UI.section == "deals" and UI.common.shownDeals() or nil
     if UI.section == "shop" then
         screen.selected = not UI.shopHidden and UI.shopSelected or nil
@@ -779,6 +779,7 @@ local MESSAGES = {
     no_deal = "No deal to buy right now.",
     review_only = "Review only",
     run_done = "Buy first: nothing left to buy. Sell the items at any merchant (Sell all there).",
+    run_done_disenchant = "Buy first: nothing left to buy. Take the items from the mailbox, then press Disenchant bought under the profession book.",
     run_checking = "Checking the current price first: press again when it is ready.",
     bought_elsewhere = "A purchase made outside Forever Flip was booked from its mail.",
     older_lot = "An older purchase of this item is still open: mark that one first (sales are booked oldest first).",

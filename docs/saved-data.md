@@ -392,7 +392,8 @@ Sync. TSM is an optional input to the offline calibration tool only.
 | `craftNames` | `1` once `Trade.repairCrafts` put the item's name on crafted stock saved under its recipe's name and booked the invoices that missed it. |
 | `rates` | `rates[lower-case item name]` = `{ sold, failed }` posts, from auction mail. |
 | `profile` | `{ at, class, level, faction, profs = { { line, rank, max }, ... } }`, saved on entering the world and when a profession window is read. A client that answers no professions keeps the last list. Only a linked maintainer build sends it to the site. |
-| `recipes` | `recipes[recipeID]` = `{ name, out = itemID, n = units made, r = { { itemID, count }, ... }, line }`, read from profession windows. `line` = the skill line of its profession. |
+| `recipes` | `recipes[recipeID]` = `{ name, out = itemID, n = units made, r = { { itemID, count }, ... }, line }`, read from profession windows. `line` = the skill line of its profession. `ranks` (Retail, `CraftRanks`) = `{ max, from, to, skill, starts = { [rank] = skill }, add = { [itemID] = skill a unit }, slots, index, items or links, currency, tries, margin }`: the ranks reached without concentration, what each material adds and the game's answers, `tries` = `"picks:rank:skill:points ..."`. |
+| `craftRank` | `craftRank[recipeID]` = `"2"` or `"3c"`: the rank the player chose to make, `c` with concentration. Absent: the one that brings the most. |
 | `craftLine` | The skill line of the profession Crafting lists. Absent: all of them. |
 | `merchantPrices` | `merchantPrices[itemID]` = the price per unit this character saw at a merchant, after its discounts. Read before the table of the same name shared by all characters. |
 | `discounts` | `discounts[merchant]` = `{ off = percent below the full price, at }` for the last five merchants with profession supplies (WoW Forever). |

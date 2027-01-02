@@ -250,7 +250,7 @@ function UI.simpleScreen(screen)
     screen.frame, screen.shown, screen.simple = true, true, true
     screen.section = ({ buy = "deals", sell = "sell", farm = "farm" })[current.tab] or "auctions"
     screen.filter, screen.selected, screen.selectedAt = "all", current.selected, current.selectedAt
-    screen.buyHoverKey, screen.vendorOrder, screen.order = current.hover, nil, nil
+    screen.buyHoverKey, screen.runOrder, screen.order = current.hover, nil, nil
     screen.allRoute = current.tab == "buy" and UI.common.simpleRoute or nil
     screen.pointer = w.IsMouseOver and w:IsMouseOver() and true or false
     return true

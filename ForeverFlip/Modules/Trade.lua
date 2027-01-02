@@ -579,25 +579,37 @@ function T.cancel()
     end
 end
 
--- Buy run: every vendor deal bought click after click (the Buy first button, To vendor page). The game
+-- Buy run: every deal of a page bought click after click (the Buy first button of T.RUN_PAGES). The game
 -- takes a purchase only from a click, and an item auction only right after a search of that item:
 -- so the run checks one deal at a time, just before the click that buys it, and the next lot of
 -- the same item is bought without a new search. Check all and the sniper rest meanwhile, so
 -- nothing else takes the way to the server. A deal that can no longer be bought is skipped.
--- T.run = { key = deal being bought, skipped = { [key] = true }, bought = lots, clicked = time }
+-- T.run = { route = its page, key = deal being bought, skipped = { [key] = true }, bought = lots, clicked = time }
+T.RUN_PAGES = { vendor = true, disenchant = true }
+
+-- The page a run buys from: that of the run under way, else the one on screen.
+local function runRoute()
+    local page = T.run and T.run.route or F.Engine.screen().filter
+    return T.RUN_PAGES[page] and page or "vendor"
+end
+
 -- Score exactly the purchase a click can send. A commodity buys a quantity, while an item
 -- result's qty counts separate auctions and only its first auction can be bought per click.
 -- What a run click on `d` buys: the quantity and its cost, the lots taken added to `used` when given.
 -- Counting and choosing the next click need only the two numbers, so they build no tables.
 local function runFigures(d, used)
-    if not d or d.mode ~= "vendor" or not U.finite(d.exit) or type(d.lots) ~= "table" then
+    if not d or not T.RUN_PAGES[d.mode] or not U.finite(d.exit) or type(d.lots) ~= "table" then
         return 0, 0
     end
-    -- A vendor offer the purse covers none of is on the page (listed whole) but not bought.
-    if d.short then
+    -- A vendor offer the purse covers none of is on the page (listed whole) but not bought, like a piece
+    -- over the gold limits.
+    if d.short or d.over then
         return 0, 0
     end
     local budget = F.Deals.spendable()
+    if d.mode ~= "vendor" then
+        budget = math.min(budget, F.Deals.budget()) -- T.buy refuses more
+    end
     local qty, cost = 0, 0
     for _, lot in ipairs(d.lots) do
         if not U.finite(lot.unit) or lot.unit <= 0 or lot.unit >= d.exit then
@@ -607,7 +619,8 @@ local function runFigures(d, used)
         if d.kind == "commodity" then
             take = math.min(lot.qty or 1, math.floor((budget - cost) / lot.unit))
         else
-            take = lot.auctionID and lot.unit <= budget and 1 or 0
+            -- A full scan names no auction: the run's check brings its ID before a click buys it.
+            take = (lot.auctionID or not d.verified) and lot.unit <= budget and 1 or 0
         end
         if take < 1 then
             break
@@ -633,17 +646,19 @@ local function runPurchase(d)
 end
 
 -- The deals a run can buy, each as (deal, profit) to fn, in F.Deals.list order. One the page's quick
--- filter or the filters of Settings, Buying hide is never bought.
+-- filter, the profile's limits or the filters of Settings, Buying hide is never bought.
 local function eachRunDeal(fn)
-    local only, allowed = F.Engine.screen().onlyDeals, F.DealAll.buyFilter("vendor")
+    local page = runRoute()
+    local only, allowed, limits = F.Engine.screen().onlyDeals, F.DealAll.buyFilter(page), F.Deals.limitsNow()
     for _, entry in ipairs(F.Deals.list) do
-        -- A lot that pays both ways is bought here as its vendor deal (Deals.route).
-        local d = F.Deals.route(entry, "vendor")
+        -- A lot that pays both ways is bought here as the deal of this page (Deals.route).
+        local d = F.Deals.route(entry, page)
         if
             d
             and not (T.run and T.run.skipped[d.key])
             and (not only or only[d.key])
-            and F.Deals.listsKind(entry)
+            and F.Deals.listsKind(entry, page)
+            and (not limits or F.Deals.profileAllows(d, limits))
             and (not allowed or allowed(d))
         then
             local qty, cost = runFigures(d)
@@ -668,13 +683,13 @@ local function runBefore(aRow, aProfit, aKey, bRow, bProfit, bKey)
     return aKey < bKey
 end
 
--- `first`: only the purchase of the next click is wanted. The deals go in the order of the To vendor
--- table as the player sorted it (the screen's vendorOrder, Engine.screen): Buy first buys the top row that can be bought,
+-- `first`: only the purchase of the next click is wanted. The deals go in the order of the page's
+-- table as the player sorted it (the screen's runOrder, Engine.screen): Buy first buys the top row that can be bought,
 -- never one further down. Deals the table has not shown yet follow, by profit; exact ties use the
 -- key so selection stays stable. The run asks for the first one every frame: it is found in one
 -- pass, where sorting all of them made 190 KB of garbage a frame with 400 deals.
 function T.runTargets(first)
-    local order = F.Engine.screen().vendorOrder or {}
+    local order = F.Engine.screen().runOrder or {}
     if first then
         local best, bestRow, bestProfit
         eachRunDeal(function(d, profit)
@@ -708,12 +723,12 @@ function T.runCount()
     return n
 end
 
--- A run ends by itself when the To vendor page is left or no click came for T.RUN_IDLE seconds:
+-- A run ends by itself when its page is left or no click came for T.RUN_IDLE seconds:
 -- it holds Check all and the sniper while it lasts.
 T.RUN_IDLE = 60
 
 function T.runStart()
-    T.run = { skipped = {}, bought = 0, clicked = clock() }
+    T.run = { route = runRoute(), skipped = {}, bought = 0, clicked = clock() }
     T.runStep()
     F.Engine.changed()
     return T.run ~= nil
@@ -726,15 +741,18 @@ function T.runStop()
     end
 end
 
+local function runLeft()
+    local ui = F.Engine.screen()
+    return ui.frame and (not ui.shown or ui.section ~= "deals" or ui.filter ~= T.run.route)
+end
+
 -- Called every frame: keeps the next deal of the run checked and ready for the next click.
 function T.runStep()
     local run = T.run
     if not run then
         return
     end
-    local ui = F.Engine.screen()
-    local away = ui.frame and (not ui.shown or ui.section ~= "deals" or ui.filter ~= "vendor")
-    if not F.AH.isOpen() or away or clock() - run.clicked > T.RUN_IDLE then
+    if not F.AH.isOpen() or runLeft() or clock() - run.clicked > T.RUN_IDLE then
         T.run = nil
         F.Engine.changed()
         return
@@ -751,7 +769,8 @@ function T.runStep()
             return
         end
         T.run = nil
-        F.Engine.notify(run.bought > 0 and "run_done" or "no_deal")
+        local done = run.route == "disenchant" and "run_done_disenchant" or "run_done"
+        F.Engine.notify(run.bought > 0 and done or "no_deal")
         F.Engine.changed()
         return
     end
@@ -787,7 +806,7 @@ end
 -- The quote of the deal the run is buying (a quote of another deal is not the run's to confirm).
 local function runQuote()
     local op = T.op
-    return op ~= nil and T.run ~= nil and op.key == T.run.key and op.route == "vendor" and op.state == "quoted"
+    return op ~= nil and T.run ~= nil and op.key == T.run.key and op.route == T.run.route and op.state == "quoted"
 end
 
 -- The Confirm button appears where Buy was just clicked: a click in the first moment (a double
@@ -808,6 +827,9 @@ end
 
 -- One click of the run: confirms the run's quoted purchase, or buys the deal the run has ready.
 function T.runClick()
+    if T.run and runLeft() then
+        T.run = nil -- the page changed since the last frame: this click is for the run of the new one
+    end
     if T.run then
         T.run.clicked = clock()
     end
@@ -819,7 +841,7 @@ function T.runClick()
     local op = T.op
     if
         op
-        and not (T.run and op.key == T.run.key and op.route == "vendor")
+        and not (T.run and op.key == T.run.key and op.route == T.run.route)
         and (op.state == "quote" or op.state == "quoted")
     then
         T.cancel()
@@ -833,7 +855,7 @@ function T.runClick()
     if not T.run then
         return false, "no_deal"
     end
-    local d = T.run.key and F.Deals.forPurchase(T.run.key, "vendor")
+    local d = T.run.key and F.Deals.forPurchase(T.run.key, T.run.route)
     if not d or not T.readyToBuy(d) then
         return false, "run_checking"
     end
@@ -846,7 +868,7 @@ function T.runClick()
         d.maxUnit = d.lots[#d.lots].unit
         d.roi = d.profit / d.cost
     end
-    local ok, why = T.buy(d.key, "vendor")
+    local ok, why = T.buy(d.key, T.run.route)
     if ok then
         T.run.bought = T.run.bought + 1
         T.run.checks = 0
@@ -865,7 +887,7 @@ function T.runState()
     if T.busy() then
         return "busy"
     end
-    local d = T.run.key and F.Deals.forPurchase(T.run.key, "vendor")
+    local d = T.run.key and F.Deals.forPurchase(T.run.key, T.run.route)
     return d and T.readyToBuy(d) and "ready" or "checking"
 end
 

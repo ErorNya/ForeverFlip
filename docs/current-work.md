@@ -173,6 +173,25 @@ On 2 January the maintainer asked to compare every change of TradeSkillMaster si
 - Part-sold auctions (T379), quality ranks in letters (T380), the warband bank (T381), durations per client build (T193), the run card in combat (T383), the lock of the windows (T384). None of it is checked in the game.
 - Left out on purpose: cancelling an undercut auction whose repost would fall under the floor. It loses the deposit, and Post does not put the item back below the floor. **Cancel auction** does it by hand.
 
+## Quality ranks in Crafting on Retail, built 2 January, not released
+
+The comparison with TSM left one real gap: on Retail every craft was counted with the cheapest materials and the price of rank 1. The maintainer asked to build it fully: each rank a recipe can
+make, with concentration. How it works is in [how-it-works.md](how-it-works.md#crafting), the code is `Modules/CraftRanks.lua`.
+
+- Concentration is never the default choice. It comes back slowly, so the list shows the gold a point adds and the player decides.
+- **Gold a point** has the place of **Up to** on Retail, because the row has no room for a tenth column and Up to is a fixed share of Product.
+- Left out: multicraft, resourcefulness and ingenuity, finishing and optional reagents, crafting orders, milling and prospecting, and enchants the game names no item for.
+- The simulated client answers by the rules in Blizzard's own files. Installed in both games on 2 January at 19:13. Nothing was checked in Retail: T391 to T395.
+
+## Buy first on Disenchant, built 2 January, not released
+
+A player asked on CurseForge to buy several items in a row on Disenchant. The maintainer said yes. **Buy first**, **Stop** and the Buy next key now work there as on To vendor,
+in Modern and Classic 3.5.
+
+- Each click buys one auction. The game takes one gear auction per click, so there is no box for a quantity: the player stops when there is enough.
+- Two faults of To vendor were fixed on the way: unchecked gear was left out of the run after a full scan, and the run could buy rows the profile's limits hide.
+- Checked in the simulated client only. In the game: T396 and T397.
+
 ## After 0x40b, in the 0x40b2 beta
 
 Four reports two players made on Discord on 31 December. The maintainer asked to check and fix all of them. Each was traced in the simulated client first.

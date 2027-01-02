@@ -106,6 +106,7 @@ end
 local function build()
     local w, y = shell()
     w.title, w.values, w.moving = w.nameText, {}, false
+    local top = y
     UI.dragBy(w, w.head, drop, function()
         w.moving = true
     end)
@@ -130,6 +131,16 @@ local function build()
         w.values[r[1]] = value
         y = y + LINE
     end
+    -- The materials of a rank can be a mix the game does not fill in by itself: the hover says how many of each.
+    w.figures = CreateFrame("Frame", nil, w)
+    w.figures:SetPoint("TOPLEFT", w, "TOPLEFT", PAD, -top + 3)
+    w.figures:SetPoint("BOTTOMRIGHT", w, "TOPRIGHT", -PAD, -y + 3)
+    w.figures:SetScript("OnEnter", function(self)
+        UI.craftTooltip(self, w.row)
+    end)
+    w.figures:SetScript("OnLeave", function()
+        GameTooltip:Hide()
+    end)
     w.note = UI.common.smallLine(w)
     w.note:SetPoint("TOPLEFT", w, "TOPLEFT", PAD, -y - 3)
     w.note:SetWidth(WIDTH - 2 * PAD)
@@ -203,7 +214,17 @@ local function build()
             stays = true
         end
     )
-    w:SetHeight(y + 22 + PAD)
+    y = y + 22
+    w.plain = y + PAD
+    w.focusLabel, w.focus = UI.common.smallLine(w, true), UI.common.smallLine(w)
+    w.focusLabel:SetPoint("TOPLEFT", w, "TOPLEFT", PAD, -y - 10)
+    w.focusLabel:SetText(L("With concentration"))
+    w.focus:SetPoint("TOPRIGHT", w, "TOPRIGHT", -PAD, -y - 10)
+    w.focus:SetJustifyH("RIGHT")
+    w.rank = UI.common.rankButton(w, WIDTH - 2 * PAD, function()
+        return w.row
+    end)
+    w.rank:SetPoint("TOPLEFT", w, "TOPLEFT", PAD, -y - 31)
     w.close:HookScript("OnClick", function()
         closed = true
     end)
@@ -262,13 +283,14 @@ function UI.common.refreshProfession()
         panel.recipe = recipe
         panel.keep:SetText(tostring((F.Engine.char().keep or {})[recipe] or ""))
     end
-    panel.keepLabel:SetText(string.format(L("Keep in stock (now %d)"), F.Crafting.inStock(row.out)))
+    local stock = F.Crafting.stockOf(F.Engine.char().recipes[recipe])
+    panel.keepLabel:SetText(string.format(L("Keep in stock (now %d)"), stock))
     stand()
     panel:Show()
     panel.row = row
     panel.always:SetChecked(F.db.settings.professionPanel)
     panel.lowest:SetChecked(F.db.settings.professionLowest)
-    panel.title:SetText(U.itemInfo(row.out) or row.name or "")
+    panel.title:SetText(UI.common.rankedName(row, U.itemInfo(row.out) or row.name or ""))
     local price, profit, seen = saleOf(row)
     local units = count * (row.n or 1)
     panel.values.cost:SetText(row.missing and "-" or U.money(row.cost * count))
@@ -278,6 +300,14 @@ function UI.common.refreshProfession()
     panel.values.perDay:SetText(row.perDay and UI.perDay(row.perDay) or "-")
     panel.note:SetText(missingText(row))
     panel.add:SetEnabled(#row.short > 0)
+    -- The ranks have the foot of the panel, for the recipes that have some.
+    local focus = row.points and row or row.focus
+    panel.figures:EnableMouse(row.ranks ~= nil)
+    panel.focus:SetText(focus and string.format(L("%s for %d"), UI.signed(focus.profit), focus.points) or "-")
+    panel.focus:SetShown(row.ranks ~= nil)
+    panel.focusLabel:SetShown(row.ranks ~= nil)
+    panel.rank.sync()
+    panel:SetHeight(panel.plain + (not row.ranks and 0 or panel.rank:IsShown() and 62 or 30))
 end
 
 if EventRegistry then

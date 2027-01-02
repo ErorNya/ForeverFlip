@@ -412,7 +412,9 @@ local function paintRows(w)
             local on = plain or not w.skip[item.key]
             r.icon:SetTexture(icon(item.id))
             r.icon:SetDesaturated(not on)
-            r.name:SetText(item.name or U.itemInfo(item.id) or string.format(L("Item %d"), item.id))
+            r.name:SetText(
+                UI.common.tiered(item.name or U.itemInfo(item.id) or string.format(L("Item %d"), item.id), item.id)
+            )
             local alpha = on and 1 or 0.45
             for _, part in ipairs({ r.name, r.detail, r.need, r.have, r.total }) do
                 part:SetAlpha(alpha)
@@ -1025,7 +1027,7 @@ function view.totals(w, sum)
         end
     elseif current then
         local cost = priceNow(current)
-        line = current.name or U.itemInfo(current.id) or "?"
+        line = UI.common.tiered(current.name or U.itemInfo(current.id) or "?", current.id)
         if #run.items > 1 then
             line = string.format("%d / %d • ", run.i, #run.items) .. line
         end

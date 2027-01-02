@@ -76,6 +76,7 @@ namespace, here written as `F`.
 | `Season.lua` | `F.Season` | 25 December to 4 January: the dates, the Winter Veil goods and when they stop being a resale, the greeting, the figures of the 2026 card. |
 | `Merchant.lua` | `F.Merchant` | What the shopping list wants from a merchant, merchant → auction house offers (one list for the merchant window and the card of a run), buying from a merchant, items bought back, what merchants really pay (buyback list). |
 | `Disenchant.lua` | `F.Disenchant` | Disenchanting table, own disenchant results, material value (essence forms), disenchant deals. Essences that pay to turn into their other form (`DE.conversions`), and the journal entry once they are turned. |
+| `CraftRanks.lua` | `F.CraftRanks` | Quality ranks of Retail crafts: asks the game about each choice of materials, finds the cheapest mix for a rank, keeps the player's choice. |
 | `Crafting.lua` | `F.Crafting` | Recipes from profession windows, merchant prices, recipe profits, materials to the shopping list. |
 | `Levelling.lua` | `F.Levelling` | The profession levelling plan: which recipes to craft from the current skill to a target, ranks, what to learn and buy. Also trainers' prices, the recipes worth learning now, and who levels on a material (`P.users`, `P.materials`). |
 | `Bids.lua` | `F.Bids` | Bid candidates, checks, placing bids, won and outbid bids. |
@@ -177,7 +178,7 @@ on the `keep` list.
 4. **Services:** `Scan`, `Deals`, `Sniper`, `Trade`, `Bids`, `Mail`, `Crafting`, `Disenchant`,
    `Merchant`, `Analytics`, `Share`, `Advisor`. They never use `F.UI`: they read what the window shows through
    `F.Engine.screen()` (frame, shown, section, filter, selected, selectedAt, buyHoverKey,
-   vendorOrder) and ask it to act through `F.Engine.emit` (`"select"`, key). `Core` still calls
+   runOrder) and ask it to act through `F.Engine.emit` (`"select"`, key). `Core` still calls
    `F.UI` as the wiring layer.
 5. **UI:** `UI.lua` and the page files.
 
@@ -219,6 +220,7 @@ OnUpdate (every frame, Engine.update)
                      runs before the jobs, which would leave it no time
   Advisor.tick       refresh bag advice when due
   Crafting.learn     scheduled recipe updates
+  CraftRanks.step    questions about the ranks of the recipes just read, while the profession window is open (Retail)
   Crafting.settle    Retail crafts whose results came half a second ago
   UI.highlightBrowse marks in the game's Buy tab, twice a second
   UI.refresh         at most 4 times a second for changes, then a pause 20 times as long as the redraw took (E.REDRAW_REST)

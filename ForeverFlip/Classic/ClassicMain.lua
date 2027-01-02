@@ -78,7 +78,7 @@ ForeverFlip.classicWindow(function()
         end
         screen.allRoute = UI.allRoute
         screen.section, screen.filter, screen.selected = UI.section, UI.filter, UI.selected
-        screen.selectedAt, screen.buyHoverKey, screen.vendorOrder = UI.selectedAt, UI.buyHoverKey, UI.vendorOrder
+        screen.selectedAt, screen.buyHoverKey, screen.runOrder = UI.selectedAt, UI.buyHoverKey, UI.runOrder
         screen.onlyDeals = screen.shown and UI.section == "deals" and UI.common.shownDeals() or nil
         if UI.section == "shop" then
             screen.selected = not UI.shopHidden and UI.shopSelected or nil
@@ -222,6 +222,7 @@ ForeverFlip.classicWindow(function()
         spend_limit = "This is over your spending limits. See Settings > Profile > Spending limits.",
         no_deal = "No deal to buy right now.",
         run_done = "Buy first: nothing left to buy. Sell the items at any merchant (Sell all there).",
+        run_done_disenchant = "Buy first: nothing left to buy. Take the items from the mailbox, then press Disenchant bought under the profession book.",
         run_checking = "Checking the current price first: press again when it is ready.",
         bought_elsewhere = "A purchase made outside Forever Flip was booked from its mail.",
         older_lot = "An older purchase of this item is still open: mark that one first (sales are booked oldest first).",

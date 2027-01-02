@@ -481,7 +481,7 @@ deal, the deal is listed as **ready** at once.
 
 ### Buy first
 
-On **Deals → To vendor**, **Buy first (N)** buys the top row of the table as you have it sorted
+On **Deals → To vendor** and **Deals → Disenchant**, **Buy first (N)** buys the top row of the table as you have it sorted
 now — never a row further down while an upper one can be bought. Sort by Profit, Cost or any other
 column first and the button follows that order. The first click checks that deal's lot on the
 auction house; then the button reads **Buy next (N left)** and each click buys one lot of the row
@@ -489,7 +489,10 @@ now on top. For stackable goods one click asks the price and the next confirms i
 (**Confirm**). The next deal is checked while you click, just before its turn: the server sells an
 item only right after a search of that same item, so deals cannot all be checked in advance. While
 the run goes on, Check all and the sniper wait. A deal that cannot be confirmed after two checks
-is skipped. **Stop** ends the run. Sell what you bought at any merchant with **Sell all**.
+is skipped. **Stop** ends the run, and so does leaving the page. Sell what you bought on To vendor at any merchant with **Sell all**.
+
+On Disenchant each click buys one auction, because the game sells gear one auction at a time. The run leaves out a piece that is over your
+gold limits, as Buy does. Take what you bought from the mailbox, then press **Disenchant bought** under the profession book.
 
 ### Item levels on Retail
 
@@ -908,6 +911,23 @@ If auxForever is installed, its prices fill in materials Forever Flip has not se
 **All professions** opens a menu to list the recipes of one profession. Recipes on cooldown are left out until they are
 ready; **Show recipes on cooldown** in the same menu lists them with the time left. The button is there when you have recipes of two
 professions or one on cooldown.
+
+### Quality ranks on Retail
+
+Open each profession once, and Forever Flip asks the game which ranks you can make with which materials. Do it again when you learn a specialisation or change your tools.
+
+The list shows each recipe in the rank that brings the most gold, with the cheapest materials that reach it. That can be a mix of two ranks of the same material. The rank stands behind
+the name. Hover over the recipe for the profit in every rank.
+
+**Gold a point** is what one point of concentration adds to the best craft without it. Sort by it and spend concentration on the recipes at the top. Concentration comes back slowly, so Forever Flip
+never picks it for you: a dash means it adds nothing.
+
+Select a recipe and click **Best rank** to go through the other ranks, with and without concentration. The materials, the profit, the plan, **Buy materials** and **Restock** are those of your choice
+until you come back to **Best rank**. The button is there when a recipe has more than one way to make it.
+
+Multicraft, resourcefulness, finishing reagents and crafting orders are not counted. Enchants are left out when the game names no item for them.
+
+### Buying the materials
 
 Select a learned recipe and enter the number of **Products**. **Buy materials** also opens for
 a recipe that loses gold. Hover over a disabled button to see which requirement is missing.
@@ -1884,6 +1904,8 @@ sells, such as vials and thread, then stands under **Buy here** in the [merchant
 **Keep in stock** sets how many of the product you want to [have at all times](#keep-a-product-in-stock).
 **Use the lowest price now** counts **Sells at** and **Profit** with the lowest price on the auction house instead of the usual one. The time beside the
 switch says how long ago it was seen. A dash means none was seen today: scan the auction house or search for the item.
+On Retail a recipe with quality ranks has two more lines at the foot: the profit **With concentration** and the button that [changes the rank](#quality-ranks-on-retail). Point at the figures
+to see how many materials of each rank to put in.
 Drag the panel by its top to either side of the window, and it opens there from then on. A right-click on the top puts it back to the right of the window
 and its profession tabs.
 The cross closes the panel for this visit. Turn off **Always open** at its foot and it no longer opens from the next visit on.

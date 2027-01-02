@@ -888,7 +888,7 @@ function UI.createDeals(p)
     end)
 
     UI.approveVendor:Hide()
-    -- To vendor: every deal bought click after click (F.Trade.runClick). Each click buys one lot
+    -- To vendor and Disenchant: every deal bought click after click (F.Trade.runClick). Each click buys one lot
     -- (a commodity: one click asks the price, the next confirms); the next is checked meanwhile.
     UI.runButton = button(bar, "Buy first", 170, function()
         F.Engine.input()
@@ -976,14 +976,18 @@ end
 
 -- The Buy first button: what the next click does, and how many deals are left.
 function UI.refreshRun()
-    -- To vendor: with nothing selected the one button buys down the list; with a lot selected Buy
+    -- F.Trade.RUN_PAGES: with nothing selected the one button buys down the list; with a lot selected Buy
     -- takes that lot. The two share one place in the footer.
     -- It buys down the whole page, so it steps aside while the filter shows only a part of it.
     local whole = not UI.common.dealFilter()
-    local shown = UI.filter == "vendor" and (F.Trade.run ~= nil or whole and not UI.selected and not UI.onlyReviews)
+    local run = F.Trade.run
+    local here = run ~= nil and run.route == UI.filter
+    local shown = F.Trade.RUN_PAGES[UI.filter]
+            and (here or not run and whole and not UI.selected and not UI.onlyReviews)
+        or false
     UI.runButton:SetShown(shown)
     UI.buyButton:SetShown(not shown)
-    UI.runStop:SetShown(UI.filter == "vendor" and F.Trade.run ~= nil)
+    UI.runStop:SetShown(here)
     if not shown then
         return
     end
@@ -3091,18 +3095,18 @@ function UI.common.orderDeals(list, view, vendor, now, estimate, score)
     view.offerScope = F.Engine.scope()
     UI.dealSortedScope = view.offerScope
     UI.dealSorted = list -- Check all goes down the page as sorted (UI.order)
-    -- Buy first takes the top row of the To vendor table as it is sorted now (F.Trade.runTargets).
+    -- Buy first takes the top row of the table as it is sorted now (F.Trade.runTargets).
     -- The same table is cleared and filled again: a new one for 400 deals was 20 KB of garbage on
     -- each redraw of the page. Readers only look a key up in it (Engine.screen, Trade.runTargets).
-    if vendor then
-        local order = UI.vendorOrder or {}
+    if F.Trade.RUN_PAGES[UI.filter] then
+        local order = UI.runOrder or {}
         for key in pairs(order) do
             order[key] = nil
         end
         for i, d in ipairs(list) do
             order[d.key] = i
         end
-        UI.vendorOrder = order
+        UI.runOrder = order
     end
     if UI.dealPage == 1 then
         view.offset, UI.dealPage = 0, nil -- a new filter or sort starts at the top
@@ -3193,7 +3197,7 @@ function UI.common.expireDeals(scope)
     -- A timer can end while the player is viewing a different auction house.
     if UI.dealSortedScope == scope or F.Deals.scope == scope then
         UI.common.releaseDealReaders()
-        UI.dealSorted, UI.dealSortedScope, UI.selected, UI.vendorOrder, UI.revealDeal = nil, nil, nil, nil, nil
+        UI.dealSorted, UI.dealSortedScope, UI.selected, UI.runOrder, UI.revealDeal = nil, nil, nil, nil, nil
         UI.openedDeal, UI.dealSelection = nil, nil
         countedFor, countMemo = {}, {}
     end
@@ -3277,7 +3281,7 @@ function UI.common.releaseDealView()
     -- page refresh when leaving Deals so that it cannot keep the whole scan
     -- alive behind Simple mode or a hidden window.
     F.DealAll.dropDue()
-    UI.dealSorted, UI.vendorOrder = nil, nil
+    UI.dealSorted, UI.runOrder = nil, nil
     countedFor, countMemo = {}, {}
     for _, view in pairs({ UI.dealTable, UI.vendorTable, UI.bidTable }) do
         if view then
@@ -3682,7 +3686,7 @@ function UI.refreshDeals(scrolled)
     UI.buyButton:SetText(caption)
     UI.buyButton:SetEnabled(ready)
     local run = F.Trade.run
-    local buying = run and run.key and F.Deals.forPurchase(run.key, "vendor") or d
+    local buying = run and run.key and F.Deals.forPurchase(run.key, run.route) or d
     local each, total, previous, war = UI.purchaseSummary(buying, op)
     local price = UI.dealPrice
     price:SetShown(each ~= nil and op ~= nil)

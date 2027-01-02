@@ -35,8 +35,93 @@ function UI.common.toggleProfitOnly(on)
     UI.refresh()
 end
 
+-- A name with the quality of the item behind it, as the game writes it: the ranks of a material share one name.
+function UI.common.tiered(name, id, link)
+    local tier = F.Compat.tierIcon(id, link)
+    return tier and name .. " " .. tier or name, tier ~= nil
+end
+
+-- The name of a recipe with the rank its row stands for.
+function UI.common.rankedName(e, name)
+    if not e.rank then
+        return name
+    end
+    local full, known = UI.common.tiered(name, e.out, e.link)
+    return known and full or name .. " (" .. string.format(L("rank %d"), e.rank) .. ")"
+end
+
+local function pointsHeld(e)
+    local r = (F.Engine.char().recipes or {})[e.id]
+    return F.CraftRanks.points(r and r.ranks and r.ranks.currency)
+end
+
+-- The ranks of a recipe and what one craft in each leaves: { what, profit, the one the row stands for }, and the
+-- concentration the character has. Nil for a recipe with a single way to make it.
+local function rankLines(e)
+    if not e.ranks or #e.ranks < 2 then
+        return nil
+    end
+    local lines = {}
+    for i, o in ipairs(e.ranks) do
+        local rank = F.Compat.tierIcon(o.out, e.link and o.link) or string.format(L("rank %d"), o.rank)
+        local gain = o.profit and UI.signed(o.profit) or "—"
+        if o.points then
+            rank = rank .. " " .. string.format(L("with %d concentration"), o.points)
+            if o.perPoint and o.perPoint > 0 then
+                gain = gain .. " (" .. string.format(L("%s per point"), U.money(math.floor(o.perPoint + 0.5))) .. ")"
+            end
+        end
+        lines[i] = { rank, gain, o.rank == e.rank and o.points == e.points }
+    end
+    local costs, held = e.points or e.focus and e.focus.points, pointsHeld(e)
+    return lines,
+        costs and string.format(L("Concentration: %d now, enough for %d crafts"), held, math.floor(held / costs))
+end
+
+-- The same as lines of the plan.
+function UI.common.rankPlanLines(e)
+    local lines, held = rankLines(e)
+    if not lines then
+        return {}
+    end
+    local parts = {}
+    for i, one in ipairs(lines) do
+        parts[i] = one[1] .. " " .. one[2]
+    end
+    return { gold("Ranks") .. " " .. table.concat(parts, "   •   "), held }
+end
+
+-- The button that says which rank the recipe of `row()` is made in and goes to the next choice.
+function UI.common.rankButton(parent, width, row)
+    local b = button(parent, "Best rank", width, function()
+        F.CraftRanks.next(row())
+        UI.refresh()
+        UI.common.refreshProfession()
+    end)
+    function b.sync()
+        local e = row()
+        local choice = e and e.ranks and #e.ranks > 1
+        b:SetShown(choice and true or false)
+        if choice then
+            b:SetText(
+                e.chosen and string.format(L(e.points and "Rank %d + concentration" or "Rank %d"), e.rank)
+                    or L("Best rank")
+            )
+            b.fitWidth()
+        end
+    end
+    UI.tip(
+        b,
+        "Rank to make",
+        "Click for the next one. Best rank is the one that brings the most gold without concentration. The materials, the profit and the plan are those of the rank chosen here.",
+        "ANCHOR_TOP"
+    )
+    return b
+end
+
 -- A recipe's name on the page, with what keeps it from being made now.
 function UI.common.craftName(e, name)
+    name = UI.common.rankedName(e, name)
     local left = F.Crafting.waits(e.id)
     local mark = e.learned == false and L("(not learned)")
         or left and string.format(L("(ready in %s)"), UI.duration(left))
@@ -170,6 +255,26 @@ end
 
 -- Crafting page
 local CRAFT_ROWS = 14
+-- Retail's recipes compete for concentration. There the gold of a point has the place of Up to, which is a fixed
+-- share of Product.
+local UP_TO = {
+    "Up to",
+    110,
+    nil,
+    "The most the materials of one craft may cost while the product still makes a profit.",
+    money = true,
+}
+UI.common.POINT_COLUMN = {
+    "Gold a point",
+    110,
+    nil,
+    "The gold one point of concentration adds to the best craft without it. Spend concentration on the recipe with the most.",
+    money = true,
+}
+function UI.common.pointGold(e)
+    return e.focus and math.floor(e.focus.perPoint + 0.5) or nil
+end
+
 function UI.createCrafting(p)
     local list = UI.pageList(p, 0, true, UI.PAGE_FOOT)
     UI.craftInsight = UI.buildInsight(p)
@@ -184,13 +289,7 @@ function UI.createCrafting(p)
                 "What the materials of one craft cost now, at their cheapest.",
                 money = true,
             },
-            {
-                "Up to",
-                110,
-                nil,
-                "The most the materials of one craft may cost while the product still makes a profit.",
-                money = true,
-            },
+            F.Compat.isRetail() and UI.common.POINT_COLUMN or UP_TO,
             {
                 "Product",
                 104,
@@ -333,6 +432,9 @@ function UI.createCrafting(p)
     UI.craftProfit, UI.craftProfitTick = profit, tick
     UI.craftShop = UI.barButton(button(bar, "Buy materials", 118, UI.craftStartRun), true)
     UI.craftStop = UI.barButton(button(bar, "Stop buying", 87, UI.stopMaterialRun))
+    UI.craftRank = UI.barButton(UI.common.rankButton(bar, 100, function()
+        return not UI.materialRun and UI.craftSelected or nil
+    end))
     -- How many products to make: the materials over the chart and the purchase are for that many.
     local field = CreateFrame("Frame", nil, bar)
     UI.craftCount = UI.fieldBox(field, 54.4, 4)
@@ -356,7 +458,7 @@ function UI.createCrafting(p)
         UI.barButtons(
             bar,
             { UI.craftHelp, UI.craftFilter, UI.craftHideButton, UI.craftProfit },
-            { UI.craftStop, UI.craftProducts, UI.craftShop }
+            { UI.craftRank, UI.craftStop, UI.craftProducts, UI.craftShop }
         )
     end
 end
@@ -469,7 +571,7 @@ function UI.craftStartRun()
         then
             return
         end
-        local title = string.format(L("Buy materials for %s"), recipeName(s))
+        local title = string.format(L("Buy materials for %s"), UI.common.rankedName(s, recipeName(s)))
         local function subtitle(count, selected)
             local label = string.format(
                 L("%d products  •  %d crafts  •  total %s"),
@@ -616,6 +718,13 @@ function UI.common.planSaleLines(s, plan)
     return lines
 end
 
+local function thirdColumn(e)
+    if F.Compat.isRetail() then
+        return UI.common.pointGold(e)
+    end
+    return F.Crafting.breakEven(e)
+end
+
 function UI.refreshCrafting()
     local recipes = F.Crafting.profits()
     -- Keep a selected recipe across pages, but never show an old product after it disappears.
@@ -635,7 +744,7 @@ function UI.refreshCrafting()
         return ({
             recipeName(e),
             e.cost,
-            F.Crafting.breakEven(e),
+            thirdColumn(e) or -1,
             e.value,
             e.profit,
             0,
@@ -653,7 +762,7 @@ function UI.refreshCrafting()
             -- and the player must be able to tell it apart from one that can be crafted.
             setRowText(r.name, UI.common.craftName(e, recipeName(e)))
             setRowText(r.cols[1], e.cost and U.tableMoney(e.cost) or "?")
-            local upTo = F.Crafting.breakEven(e)
+            local upTo = thirdColumn(e)
             setRowText(r.cols[2], upTo and U.tableMoney(upTo) or "—")
             setRowText(r.cols[3], e.value and U.tableMoney(e.value) or "?")
             if e.profit then
@@ -691,7 +800,13 @@ function UI.refreshCrafting()
     UI.craftTotals(#UI.craftTable.sorted, cost, profit, expected and math.floor(expected + 0.5))
     local shown = UI.craftSelected or rows[1]
     local id = shown and shown.out
-    UI.previewMarket(UI.craftInsight, id and F.AH.keyFor(id), shown and shown.exit, not UI.craftSelected, id)
+    UI.previewMarket(
+        UI.craftInsight,
+        id and F.AH.keyFor(id, shown.link),
+        shown and shown.exit,
+        not UI.craftSelected,
+        id
+    )
     local empty = UI.craftTable.empty
     if #rows == 0 then
         -- Every recipe is unlearned (not merely "some recipes exist"): a learned recipe with no
@@ -740,7 +855,7 @@ function UI.refreshCrafting()
         UI.craftDetail.fill(
             "Materials for this craft",
             -- One line: Materials and Product are in the recipe's row above, and with them the chance was cut off.
-            recipeName(s)
+            UI.common.rankedName(s, recipeName(s))
                 .. gap
                 .. L("Profit per craft")
                 .. " "
@@ -783,7 +898,7 @@ function UI.craftTooltip(owner, e)
         UI.tipPair(tip, left, right, r or 0.6, g or 0.6, b or 0.6)
     end
     tip:SetOwner(owner, "ANCHOR_RIGHT")
-    local title = UI.classic and (e.name or ("#" .. e.id)) or recipeName(e)
+    local title = UI.common.rankedName(e, UI.classic and (e.name or ("#" .. e.id)) or recipeName(e))
     if e.learned == false then
         tip:SetText(title, 0.6, 0.6, 0.6)
     else
@@ -798,7 +913,7 @@ function UI.craftTooltip(owner, e)
     section("Materials")
     for _, m in ipairs(e.reagents or {}) do
         local id, qty = m[1], m[2]
-        local name = U.itemInfo(id) or ("#" .. id)
+        local name = UI.common.tiered(U.itemInfo(id) or ("#" .. id), id)
         local unit, source = F.Crafting.materialCost(history, id, ctx, e.out)
         local from = source and L(SOURCE[source])
         line(
@@ -822,7 +937,8 @@ function UI.craftTooltip(owner, e)
     end
     if not e.missing then
         section("Product")
-        local product = e.out and U.itemInfo(e.out) or nil
+        local product = e.out and U.itemInfo(e.out)
+        product = product and UI.common.tiered(product, e.out, e.link)
         line(
             "  " .. (e.n or 1) .. " x " .. (product or ("#" .. tostring(e.out))),
             e.exit and string.format(L("%s each"), U.money(e.exit)) or "",
@@ -871,6 +987,17 @@ function UI.craftTooltip(owner, e)
                 good and 0.25 or 0.38
             )
         end
+        local ranks, held = rankLines(e)
+        if ranks then
+            section("Ranks")
+            for _, one in ipairs(ranks) do
+                local shade = one[3] and 1 or 0.7
+                line("  " .. one[1], one[2], shade, shade, shade)
+            end
+        end
+        if ranks and held then
+            tip:AddLine("  " .. held, 0.8, 0.8, 0.8, true)
+        end
     end
     tip:AddLine(
         grey(L("Material prices: the cheapest of the auction house, a merchant and your own recipes.")),
@@ -890,6 +1017,7 @@ local PLAN_LIMIT = {
     no_sales = "the product hardly sells",
     unknown_sales = "its sales are not measured yet: one craft to try",
     price = "the next craft would not pay at the next lots' prices",
+    concentration = "the concentration you have now",
     no_profit = "it does not pay even with the cheapest materials",
     supply = "no more material is listed",
     money = "the money on hand",
@@ -915,7 +1043,7 @@ function UI.craftMaterials(s, plan)
             if (mat.needed or 0) > 0 then
                 rows[#rows + 1] = {
                     id = mat.id,
-                    name = U.itemInfo(mat.id) or mat.name or ("#" .. mat.id),
+                    name = UI.common.tiered(U.itemInfo(mat.id) or mat.name or ("#" .. mat.id), mat.id),
                     have = mat.held,
                     need = mat.needed,
                     buy = mat.buy,
@@ -933,7 +1061,7 @@ function UI.craftMaterials(s, plan)
         local buy = math.max(0, need - have)
         rows[#rows + 1] = {
             id = id,
-            name = U.itemInfo(id) or ("#" .. id),
+            name = UI.common.tiered(U.itemInfo(id) or ("#" .. id), id),
             have = have,
             need = need,
             buy = buy,
@@ -968,6 +1096,9 @@ function UI.craftPlanLines(s, plan)
             .. L("Product price unavailable. Check the market before planning a craft.")
             .. "|r"
     end
+    for _, line in ipairs(UI.common.rankPlanLines(s)) do
+        lines[#lines + 1] = line
+    end
     if plan and plan.crafts > 0 then
         for _, mat in ipairs(plan.all) do
             local notes = {}
@@ -989,7 +1120,7 @@ function UI.craftPlanLines(s, plan)
             end
             if #notes > 0 then
                 lines[#lines + 1] = UI.C.head
-                    .. (U.itemInfo(mat.id) or mat.name or ("#" .. mat.id))
+                    .. UI.common.tiered(U.itemInfo(mat.id) or mat.name or ("#" .. mat.id), mat.id)
                     .. "|r  "
                     .. table.concat(notes, ", ")
             end

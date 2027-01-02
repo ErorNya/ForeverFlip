@@ -480,7 +480,8 @@ class ConfirmTests(unittest.TestCase):
         local ok, why = T.confirm()
         assert(not ok and why == 'requote', tostring(why))
         fire('COMMODITY_PRICE_UPDATED', 60, 900)
-        T.run = { key = 'c:10', skipped = {}, bought = 0, clicked = now }
+        F.UI.show('deals:vendor')
+        T.run = { route = 'vendor', key = 'c:10', skipped = {}, bought = 0, clicked = now }
         now = now + 26
         ok, why = T.runClick()
         assert(not ok and why == 'requote', 'the run passes the reason on: ' .. tostring(why))''')
@@ -490,7 +491,7 @@ class ConfirmTests(unittest.TestCase):
         T.runClick()
         assert(count('ConfirmCommoditiesPurchase') == 0, 'the run button bought the quoted deal')
         assert(T.buy('c:10')); fire('COMMODITY_PRICE_UPDATED', 60, 900)
-        T.run = { key = 'c:10', skipped = {}, bought = 0, clicked = now }
+        T.run = { route = 'vendor', key = 'c:10', skipped = {}, bought = 0, clicked = now }
         assert(T.runState() == 'confirm', 'the run confirms its own quote')''')
 
 

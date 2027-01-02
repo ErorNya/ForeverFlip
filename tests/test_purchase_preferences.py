@@ -255,7 +255,9 @@ class PurchaseTests(unittest.TestCase):
         D.list={d}
         assert(T.buy(key,'shop'))
         fire('COMMODITY_PRICE_UPDATED',60,T.op.cost)
-        T.run={key=key,skipped={},bought=0,clicked=now}
+        F.UI.show('deals:vendor')
+        assert(T.op and T.op.state=='quoted')
+        T.run={route='vendor',key=key,skipped={},bought=0,clicked=now}
         assert(T.runState()~='confirm')
         T.runClick()
         assert(not lastCall('ConfirmCommoditiesPurchase'))
