@@ -1,5 +1,10 @@
 -- Where one can walk in WoW Forever (client 1.60.1.71619), written by tools/walk. What the letters mean: pack.mjs, sheet().
 local F = ForeverFlip
+-- The game still runs on the file list of 0x40b2 until a restart. That list has no Compat yet here, and names only the
+-- files of the running game.
+if F.Compat and F.Compat.isRetail() then
+    return
+end
 F.Static = F.Static or {}
 F.Static.walk = {}
 F.Static.walk[0] = {

@@ -9,6 +9,17 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ## [Unreleased]
 
+### Fixed
+
+- **Sync installs the addon again.** Every Sync refused the addon of 0x40b2 with *the release's TOC lists a missing file: Data/PlacesForever.lua* and kept the version you had, because the
+  addon's file list marked five Farm files as being for one of the two games and Sync took the mark for a part of the name. The list has no such marks any more, so the Sync you already have
+  installs this version, and Sync itself now reads them too. If you put 0x40b2 in by hand, nothing was missing from it.
+
+### Development
+
+- The Farm lists of one game ask `F.Compat.isRetail()` and leave the other client without them, so `Compat.lua` loads right after `Util.lua`. `tools/build.py` stops at a condition in the TOC,
+  and Sync's tests run the package the addon builds through Sync's own check. Before, they only tried made-up packages.
+
 ## [4.0.0-beta.2] - 2027-01-02
 
 ### Added

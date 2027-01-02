@@ -48,8 +48,8 @@ namespace, here written as `F`.
 | File | Namespace | Responsibility |
 |---|---|---|
 | `Util.lua` | `F.Util` | Creates `ForeverFlip`, `F.version`, item keys, legal price steps, money formatting and parsing, safe `itemInfo`. |
-| `Data/*.lua` | `F.Static` | Generated tables: item suffixes, items that never disenchant, what merchants sell, recipes and recipe items, and what Waylaid Crates and Craftsman's Writs ask for (`Orders.lua`, by `tools/make_orders.py`). |
 | `Compat.lua` | `F.Compat` | **Client capabilities:** `caps` (fullScan, commodities, replicateCooldown, spellBook, item, container, tradeSkill, merchantFrame, addonMessages; read live) and the wrappers whose calls differ between clients (spells, item info, item count and icon, bags and the bag and bank numbers of the client, merchant items). The documented `C_*` function first, the bare deprecated global only when its namespace is missing. Never calls `C_AuctionHouse`, only asks whether its functions exist. |
+| `Data/*.lua` | `F.Static` | Generated tables: item suffixes, items that never disenchant, what merchants sell, recipes and recipe items, and what Waylaid Crates and Craftsman's Writs ask for (`Orders.lua`, by `tools/make_orders.py`). The places, merchants and ways of Farm are for one game each: such a file returns at once in the other client. |
 | `Release38.lua` | `F.Release38` | Reads 0x38 settings, profile keys, sales counters and FF3 rate records. Keeps a profile upgraded from 0x38 readable on rollback. |
 | `Locale.lua` | `F.Locale` | English is the code text; Ukrainian translation table; language selection. |
 | `Log.lua` | `F.Log` | Messages in the Forever Flip chat tab, and the **trace** (`Log.trace`, `Log.stat`, `Log.action`): searches, checks, slow frames and actions with their times and reasons, kept in `ForeverFlipData.trace` / `traceStats` / `traceSlow` (`/ff trace`, shown in a copy window). It also keeps a processor ledger without DEV mode (`Log.cpuNote`, `Log.frameEnd`: time by frame part and event, the heavy frames and what ran in them; `/ff trace cpu`). DEV mode (`settings.dev`, `/ff dev`) also traces every click, check box, page and event. |
@@ -553,6 +553,8 @@ or while a purchase is under way (`UI.common.simpleDeals`). `UI.common.releaseSi
 - Put calculations in `Market.lua` (or a new pure module) and test them directly.
 - Put new auction house calls in `AH.lua`, other calls that differ between clients in
   `Compat.lua`, and add matching fakes to `tests/mock.lua`.
+- A data file for one of the two games asks `F.Compat.isRetail()` in its first lines (`opening` in `tools/make_places.py`).
+  A condition behind its name in the TOC stops the package, because Sync up to 0xAHb2 refuses such an addon.
 - A service that must change the window emits an event (`F.Engine.emit`); the UI listens.
 - A page goes into its own `UI*.lua` file, listed in the TOC after `UI.lua`.
 - Every visible string goes through `L(...)`; add the Ukrainian text to `Locale.lua`.

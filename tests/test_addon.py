@@ -22,11 +22,13 @@ def media_tga(name):
     return struct.pack('<BBBHHBHHHHBB', 0, 0, 2, 0, 0, 0, 0, 0, width, height, 32, 0x28) + pixels
 
 
-def toc_files():
-    """The Lua files the TOC loads, in its order (the TOC writes its paths with the game's "\\")."""
+def toc_files(lists=False):
+    """The Lua files the TOC loads, in its order (the TOC writes its paths with the game's "\\"). The Farm lists of
+    one game (Data/PlacesForever.lua) only with `lists`: most tests have a small world of their own."""
     toc = (ADDON / 'ForeverFlip.toc').read_text(encoding='utf-8')
     return [ADDON / line.strip().replace('\\', '/') for line in toc.splitlines()
-            if line.strip().endswith('.lua') and not line.startswith('#')]
+            if line.strip().endswith('.lua') and not line.startswith('#')
+            and (lists or not re.search(r'Data\\\w+(Forever|Retail)\.lua$', line.strip()))]
 
 
 def source(name):

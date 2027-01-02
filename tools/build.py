@@ -64,10 +64,11 @@ def read_toc() -> tuple[str, list[str]]:
             continue
         if line.startswith("#"):
             continue
-        # A file for one of the two games ends in its condition: "Data\\PlacesRetail.lua [AllowLoadGameType standard]".
-        name = re.sub(r"\s*\[.*\]$", "", line)
+        if "[" in line:
+            fail(f"the TOC line {line} has a condition. Sync up to 0xAHb2 takes the whole line for a file name and "
+                 "refuses the update, so the file has to ask F.Compat.isRetail() itself")
         # The TOC writes folders with the game's "\\"; the archive and the file system take "/".
-        files.append(name.replace("\\", "/"))
+        files.append(line.replace("\\", "/"))
     if not version:
         fail("the TOC has no '## Version:' line")
     return version, files

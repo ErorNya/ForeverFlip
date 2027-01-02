@@ -19,9 +19,10 @@ import make_retail  # noqa: E402
 
 def retail(code):
     lua = runtime()
+    lua.execute('ForeverFlip.Compat.isRetail=function() return true end ForeverFlip.AH.isRetail=ForeverFlip.Compat.isRetail')
     for name in ('PlacesRetail.lua', 'TradersRetail.lua'):
         load_lua(lua, ADDON / 'Data' / name)
-    lua.execute("ForeverFlip.Compat.isRetail=function() return true end ForeverFlip.AH.isRetail=ForeverFlip.Compat.isRetail\n" + BASE + 'K,N=F.FarmStock,F.FarmPlan\n' + code)
+    lua.execute(BASE + 'K,N=F.FarmStock,F.FarmPlan\n' + code)
     return lua
 
 

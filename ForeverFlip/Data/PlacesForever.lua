@@ -3,6 +3,11 @@
 -- recorded for forever-db, ForeverDB.net and VoidLayer (GPL-3.0). Positions, skills, yields and flight times adapted
 -- from Efficient Games (https://efficient.games), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). See NOTICE.md.
 local F = ForeverFlip
+-- The game still runs on the file list of 0x40b2 until a restart. That list has no Compat yet here, and names only the
+-- files of the running game.
+if F.Compat and F.Compat.isRetail() then
+    return
+end
 F.Static = F.Static or {}
 -- skill: what a vein or plant needs. kinds: the materials of a place, how many times in ten each comes up, and the
 -- skill when this one needs more, as a rich vein does. A + means players recorded this kind within 40 yards.

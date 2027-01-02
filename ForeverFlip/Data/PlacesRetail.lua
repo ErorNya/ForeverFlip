@@ -1,6 +1,11 @@
 -- What grows on Retail and where players have gathered it. A + marks a reported place.
 -- Written by tools/make_places.py from AllTheThings (MIT) and VoidLayer (GPL-3.0). See NOTICE.md.
 local F = ForeverFlip
+-- The game still runs on the file list of 0x40b2 until a restart. That list has no Compat yet here, and names only the
+-- files of the running game.
+if F.Compat and not F.Compat.isRetail() then
+    return
+end
 F.Static = F.Static or {}
 -- second: the same material in the better quality.
 F.Static.places = {

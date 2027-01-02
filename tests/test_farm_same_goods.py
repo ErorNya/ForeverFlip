@@ -235,10 +235,10 @@ local errors=F.db.errors or {} assert(not errors[1],errors[1] and errors[1].mess
 
 def everyone(game, side, seed):
     lua = runtime()
-    for name in ('Places', 'Traders'):
-        load_lua(lua, ADDON / 'Data' / f'{name}{game}.lua')
     if game == 'Retail':
         lua.execute('ForeverFlip.Compat.isRetail=function() return true end ForeverFlip.AH.isRetail=ForeverFlip.Compat.isRetail')
+    for name in ('Places', 'Traders'):
+        load_lua(lua, ADDON / 'Data' / f'{name}{game}.lua')
     lua.execute(f"UnitFactionGroup=function() return '{side}','{side}' end SEED={seed}\n" + BASE + '''N=F.FarmPlan;V=F.FarmView
 function ready() for _=1,20000 do if N.answer() and not N.working() then return end run(0.05) end error('no answer') end
 ''' + CITY + EVERYONE)

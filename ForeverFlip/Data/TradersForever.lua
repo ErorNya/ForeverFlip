@@ -4,6 +4,11 @@
 -- Stock checked against Polestar (GPL-3.0) and Efficient Games (https://efficient.games), adapted under CC BY 4.0
 -- (https://creativecommons.org/licenses/by/4.0/). The player's own visit takes precedence.
 local F = ForeverFlip
+-- The game still runs on the file list of 0x40b2 until a restart. That list has no Compat yet here, and names only the
+-- files of the running game.
+if F.Compat and F.Compat.isRetail() then
+    return
+end
 F.Static = F.Static or {}
 -- npcs: id, side (A, H or - for both), map, spot, name, with ~ before the name of one who walks a long way.
 -- goods: the price of one in copper, then two characters for the line of each merchant who never runs out: those

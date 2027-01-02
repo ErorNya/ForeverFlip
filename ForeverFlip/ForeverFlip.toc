@@ -27,19 +27,19 @@
 
 Libs\Libs.xml
 Core\Util.lua
+Core\Compat.lua
 Data\Suffixes.lua
 Data\NoDisenchant.lua
 Data\Supplies.lua
-Data\PlacesForever.lua [AllowLoadGameType camelot]
-Data\TradersForever.lua [AllowLoadGameType camelot]
-Data\WalkForever.lua [AllowLoadGameType camelot]
-Data\PlacesRetail.lua [AllowLoadGameType standard]
-Data\TradersRetail.lua [AllowLoadGameType standard]
+Data\PlacesForever.lua
+Data\TradersForever.lua
+Data\WalkForever.lua
+Data\PlacesRetail.lua
+Data\TradersRetail.lua
 Data\Orders.lua
 Data\RecipeBook.lua
 Data\Levellers.lua
 Data\Changes.lua
-Core\Compat.lua
 Core\Release38.lua
 Locale\Locale.lua
 Core\Log.lua

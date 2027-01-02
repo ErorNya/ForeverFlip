@@ -10,6 +10,10 @@ In it the TOC and `Core/Util.lua` both declare `3.9.0`, as does Sync's `VERSION`
 The current beta is **Forever Flip 0x40b2 + Sync 0xAHb2** (`v4.0.0-beta.2`), with an unsigned Sync and the work listed below.
 The [announcement](../.github/announcements/4.0.0-beta.2.md) names what players should try.
 
+**No Sync can install the addon of 0x40b2.** Found on 2 January after the release: five lines of its TOC end in a game condition, and Sync takes the line for a file name.
+Players get it by hand from GitHub or from the addon sites. The fix is on `main` of both repositories, not released: the TOC has no conditions, so every Sync since 0xAF installs the next
+version (tried with 0xAF, 0xAG, 0xAHb, 0xAHb2), and Sync reads such conditions itself. T390 checks the lists in both games.
+
 **Forever Flip 0x39 + Sync 0xAG** is the stable pair for `v3.9.0` of 29 December 2026. The downloads are `ForeverFlip-3.9.0.zip` and the public Sync,
 `ForeverFlipSync.exe` for Windows and `ForeverFlipSync-linux-x86_64` for Linux. Both Sync files are unsigned. The [changelog](../CHANGELOG.md)
 covers the changes since 0x38 and its four betas. The [English and Ukrainian announcement](../.github/announcements/3.9.0.md)
@@ -38,7 +42,7 @@ uses the same names as the welcome page and Sync.
 ## Farm, built 31 December, in the 0x40b2 beta
 
 The maintainer gave the word to build the whole plan on 31 December, without GatherMate2_Data. It was built on the branch `ff-farm` of the addon and of Sync and merged into `main` of both on 2 January. The plan is
-`docs/plans/ff-farm-tab-2026-12-28.md` in the workspace. The in-game checks T273 to T358, T360 to T363, T367, T370 to T377 and T386 to T389 are open.
+`docs/plans/ff-farm-tab-2026-12-28.md` in the workspace. The in-game checks T273 to T358, T360 to T363, T367, T370 to T377 and T386 to T390 are open.
 
 - What it does and where it stands is in the [guide](user-guide.md#farm). The code is `Modules/Farm*.lua`, `UI/UIFarm*.lua` and `Classic/ClassicFarm.lua`; see the [architecture](architecture.md).
 - Places of ore and herbs come from CMaNGOS classic-db and, since 1 January, from players' recordings. WoW Forever's old zones kept their maps, so they fit. Its

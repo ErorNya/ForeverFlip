@@ -374,6 +374,28 @@ class PackageTests(unittest.TestCase):
                 self.assertIn(('## Version: ' + version).encode(), package.read('ForeverFlip/ForeverFlip.toc'))
                 self.assertIn('ForeverFlip/Media/Logo.tga', names, 'the AddOns list icon is packaged')
 
+    def test_every_released_sync_finds_every_file_of_the_list(self):
+        # Sync up to 0xAHb2 takes a whole line of the TOC for a file name, and the package does not update Sync.
+        build = tool('build')
+        version, files = build.read_toc()
+        with tempfile.TemporaryDirectory() as folder, \
+                zipfile.ZipFile(build.package(version, files, pathlib.Path(folder))) as archive:
+            packed = set(archive.namelist())
+            toc = archive.read('ForeverFlip/ForeverFlip.toc').decode('utf-8')
+        listed = [line.strip().replace('\\', '/') for line in toc.splitlines() if line.strip() and not line.startswith('#')]
+        self.assertEqual([name for name in listed if f'ForeverFlip/{name}' not in packed], [])
+
+    def test_a_condition_in_the_list_stops_the_package(self):
+        build = tool('build')
+        with tempfile.TemporaryDirectory() as folder:
+            toc = pathlib.Path(folder, 'ForeverFlip.toc')
+            toc.write_text('## Version: 1.2.0\nCore.lua\nData\\Retail.lua [AllowLoadGameType standard]\n', encoding='utf-8')
+            with patch.object(build, 'TOC', toc), contextlib.redirect_stderr(io.StringIO()) as said, \
+                    self.assertRaises(SystemExit):
+                build.read_toc()
+        self.assertIn('Data\\Retail.lua [AllowLoadGameType standard]', said.getvalue())
+        self.assertIn('Sync', said.getvalue())
+
     def test_the_release_names_its_game_versions_for_addon_managers(self):
         build = tool('build')
         # WowUp offers a GitHub release to WoW Forever players only through this file.

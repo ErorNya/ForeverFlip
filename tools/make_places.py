@@ -799,8 +799,7 @@ def forever(folder, players):
         "-- Written by tools/make_places.py from CMaNGOS classic-db (GPL-3.0), AllTheThings (MIT) and what players",
         "-- recorded for forever-db, ForeverDB.net and VoidLayer (GPL-3.0). Positions, skills, yields and flight times adapted",
         "-- from Efficient Games (https://efficient.games), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). See NOTICE.md.",
-        "local F = ForeverFlip",
-        "F.Static = F.Static or {}",
+        *opening("PlacesForever.lua"),
         "-- skill: what a vein or plant needs. kinds: the materials of a place, how many times in ten each comes up, and the",
         f"-- skill when this one needs more, as a rich vein does. A + means players recorded this kind within {SAME} yards.",
         "-- ore, herb: five characters a place (FarmRoute.places). loops: seven a stop (FarmRoute.unpackLoop).",
@@ -975,8 +974,7 @@ def retail(folder):
     out = [
         "-- What grows on Retail and where players have gathered it. A + marks a reported place.",
         "-- Written by tools/make_places.py from AllTheThings (MIT) and VoidLayer (GPL-3.0). See NOTICE.md.",
-        "local F = ForeverFlip",
-        "F.Static = F.Static or {}",
+        *opening("PlacesRetail.lua"),
         "-- second: the same material in the better quality.",
         "F.Static.places = {",
         f'    date = "{(folder / "read.txt").read_text().strip()}",',
@@ -1021,6 +1019,20 @@ def retail(folder):
         "-- Written by tools/make_places.py from AllTheThings (MIT) and the client's own item prices; see NOTICE.md.",
         "-- tools/make_retail.py says what is left out and what counts as seen.",
     ])
+
+
+def opening(name):
+    """The first lines of code. The addon's file list names the lists of both games, and each client keeps its own."""
+    other = "" if name.endswith("Forever.lua") else "not "
+    return [
+        "local F = ForeverFlip",
+        "-- The game still runs on the file list of 0x40b2 until a restart. That list has no Compat yet here, and names only the",
+        "-- files of the running game.",
+        f"if F.Compat and {other}F.Compat.isRetail() then",
+        "    return",
+        "end",
+        "F.Static = F.Static or {}",
+    ]
 
 
 def write(name, lines):
@@ -1148,8 +1160,7 @@ def write_traders(name, people, items, head):
             goods[item].append((number[entry], *kept))
     lines = [
         *head,
-        "local F = ForeverFlip",
-        "F.Static = F.Static or {}",
+        *opening(name),
         "-- npcs: id, side (A, H or - for both), map, spot, name, with ~ before the name of one who walks a long way.",
         "-- goods: the price of one in copper, then two characters for the line of each merchant who never runs out: those",
         "-- in whose window players of this game saw it, and after the ! the rest. Who has only a few stands apart, as the",
