@@ -350,6 +350,7 @@ ForeverFlip.classicWindow(function()
     end
 
     function UI.refresh()
+        UI.preparing.job = nil -- as in UIStatus.lua
         local revision = F.Engine.version
         F.Engine.redrawAt = nil
         if UI.refreshSimple then

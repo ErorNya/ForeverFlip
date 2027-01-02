@@ -46,7 +46,7 @@ S.BLOCK = 32768 -- characters of the text in a block
 -- The client unpacks a block whole, however large it comes out, and Deflate can make 1 byte into 1,032.
 -- A block longer than this is refused: a real one is about 11,000, and no block unpacks past 17 MB.
 S.BLOCK_PACKED = 22000
-S.PACKED_TEXT = 4800000 -- the most characters a packed text may hold
+S.PACKED_TEXT = 4800000 -- the most characters a packed text may hold: readers refuse a longer one
 S.HISTORY_DAYS = 7
 S.CHUNK = 240 -- payload characters per addon message (a message holds 255)
 -- Seconds between two messages sent. The client gives each prefix 10 messages, then one a second,
@@ -62,7 +62,7 @@ S.ANSWER = 5 -- seconds the readers have to answer
 S.MAX_AGE = 7 * 86400 -- older scans are not merged
 S.FUTURE = 600 -- a scan time further ahead of the clock is not believed
 S.TIMEOUT = 300 -- seconds a scan being received waits for its next part
-S.MAX_PARTS = 5000 -- the most parts of one scan a receiver takes, so the most a sender sends
+S.MAX_PARTS = 5000 -- the most parts of a text a receiver takes. A house past it goes in sections only
 S.CHANNEL = "ForeverFlipPrices" -- the hidden realm channel
 S.TRUST = 10 -- a shared price more than this many times off the usual price is left out
 S.SAME_SCAN = 600 -- a scan this close to the newest one held adds nothing
@@ -1411,8 +1411,12 @@ local function orderedText(b, done)
     return b.header .. U.concat(b.keys, ";")
 end
 
--- The FF4 text of b.text, a block a call or more while the frame has time. "" when a block does not pack.
+-- The FF4 text of b.text, a block a call or more while the frame has time. "" when a block does not pack
+-- or nobody would read it for its length.
 local function packSome(b, done)
+    if #b.text > S.PACKED_TEXT then
+        return ""
+    end
     b.blocks = b.blocks or { "FF" .. S.PACKED .. "|" .. S.enc(#b.text) }
     local n = #b.blocks
     while (n - 1) * S.BLOCK < #b.text do
@@ -1514,7 +1518,8 @@ function S.build(atOnce)
             scratch = { pool = {}, item = { days = {} }, encoded = {} },
             history = history,
             day = math.floor(last.at / 86400),
-            most = F.Compat.canPack() and math.max(S.PACKED_TEXT, S.CHUNK * S.MAX_PARTS) or S.CHUNK * S.MAX_PARTS,
+            -- Sections take a house of any size: a real one of 52,000 items is 4.2 MB as text and 82 sections.
+            most = F.Compat.canCompress() and math.huge or S.CHUNK * S.MAX_PARTS,
             keys = {},
             records = {},
             after = b and b.after or {},
@@ -1535,7 +1540,7 @@ function S.build(atOnce)
     end
     local built = { id = id, scope = last.scope, at = last.at, items = b.count, total = math.ceil(b.bytes / S.CHUNK) }
     local plain = built.total <= S.MAX_PARTS
-    if built.items > 0 and (plain or b.bytes <= b.most and b.most > S.CHUNK * S.MAX_PARTS) then
+    if built.items > 0 and b.bytes <= b.most then
         local ok, whole = pcall(writeSome, b, plain, not atOnce and budget(4, 32, 1) or nil)
         if not ok then
             releaseBuild(b)
@@ -1742,7 +1747,8 @@ local function settle(id)
         copy.again, copy.takers = sections and true or nil, ask.takers
     elseif not sections then
         noteSend("none", ask, built.items)
-        F.Engine.notify(built.text and "share_declined" or "share_too_large")
+        -- Without a text only the sections are left, and whoever reads those answers.
+        F.Engine.notify((built.text or ask.answers > 0) and "share_declined" or "share_no_answer")
     end
 end
 

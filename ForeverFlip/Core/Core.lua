@@ -353,6 +353,9 @@ function E.wireMarket()
         decodeDays = function(text)
             return F.Data.decodeDays(text)
         end,
+        soldDays = function(h, first, today, site)
+            return F.Data.soldDays(h, first, today, site)
+        end,
         kindOf = function(id)
             return F.AH and F.AH.kindOf and F.AH.kindOf(id)
         end,
@@ -1375,6 +1378,7 @@ local function filesMissing()
         or not (F.QA and F.QA.command and F.QA.cases)
         or not (deals.dealSaleChance and deals.startBatch and F.DealAll)
         or not (trade.scanPrice and trade.eachOwned and trade.onInvoice and trade.fightPlan and trade.stepVendor)
+        or not trade.prepareStart
         or not (ui.buildInsight and ui.createShop and ui.createBids)
         or not (F.FarmRoute and F.Farm and F.FarmWalk and F.FarmTrip and F.FarmStock and F.FarmShare and F.FarmPlan and F.FarmView)
         or not F.FarmAddons
@@ -2572,6 +2576,14 @@ local function redraw(dev, gap, draw)
     paint = math.min(0, gap - pause)
 end
 
+-- Whether the page waits for the prices of the items in the bags (UI.prepareRedraw).
+local function pricing(dev)
+    E.hold(true)
+    part(dev, "UI.prepare", F.UI.prepareRedraw)
+    E.hold(false)
+    return F.UI.preparing.job ~= nil
+end
+
 -- A long frame in the trace, with what the game's profiler says it was spent on: freezes of up to six
 -- seconds allocated nothing here and fitted no job of ours. Frames at the player's own limit are
 -- counted apart, else a game in the background fills the figures with gaps of 125 ms.
@@ -2839,10 +2851,12 @@ function E.update(elapsed)
         or F.Sniper.inFlight()
         or F.Sniper.active() and F.AH.isOpen()
     local gap = background and not E.urgent and not E.interacting() and E.BACKGROUND_GAP or 0.25
-    if E.dirty and paint >= gap and F.UI and F.UI.refresh then
+    if E.dirty and paint >= gap and F.UI and F.UI.refresh and not pricing(dev) then
         local draw = not E.controlsDue and F.UI.refreshDeferred or F.UI.refresh
         E.dirty, E.timersDue, E.controlsDue = false, false, false
+        F.Trade.prepared, F.UI.preparing.done = F.UI.preparing.done, nil
         redraw(dev, gap, draw)
+        F.Trade.prepared = nil
     elseif E.timersDue and F.UI and F.UI.refreshTimers then
         E.timersDue = false
         part(dev, "UI.refreshTimers", F.UI.refreshTimers)

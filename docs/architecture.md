@@ -53,7 +53,7 @@ namespace, here written as `F`.
 | `Release38.lua` | `F.Release38` | Reads 0x38 settings, profile keys, sales counters and FF3 rate records. Keeps a profile upgraded from 0x38 readable on rollback. |
 | `Locale.lua` | `F.Locale` | English is the code text; Ukrainian translation table; language selection. |
 | `Log.lua` | `F.Log` | Messages in the Forever Flip chat tab, and the **trace** (`Log.trace`, `Log.stat`, `Log.action`): searches, checks, slow frames and actions with their times and reasons, kept in `ForeverFlipData.trace` / `traceStats` / `traceSlow` (`/ff trace`, shown in a copy window). It also keeps a processor ledger without DEV mode (`Log.cpuNote`, `Log.frameEnd`: time by frame part and event, the heavy frames and what ran in them; `/ff trace cpu`). DEV mode (`settings.dev`, `/ff dev`) also traces every click, check box, page and event. |
-| `Market.lua` | `F.Market` | **Pure maths:** price histogram, usual price, sales between scans, demand, time-of-week pattern, deposit, cut, break-even, deal evaluation, Sale chance (`saleChance`, `saleBook`, `saleFromScan`) and expected units sold. Calls no game API and no game-facing module: what it needs from them (item kind, vendor price, deposit, sale rate, durations, disenchant value, clock) comes through `M.env`, which `Core` sets with `M.use` (`Engine.wireMarket`). Unwired, it answers with defaults. |
+| `Market.lua` | `F.Market` | **Pure maths:** price histogram, usual price, sales between scans, demand, time-of-week pattern, deposit, cut, break-even, deal evaluation, Sale chance (`saleChance`, `saleBook`, `saleFromScan`) and expected units sold. Calls no game API and no game-facing module: what it needs from them (item kind, vendor price, deposit, sale rate, durations, disenchant value, sales added up from the packed days, clock) comes through `M.env`, which `Core` sets with `M.use` (`Engine.wireMarket`). Unwired, it answers with defaults. |
 | `Rules.lua` | `F.Rules` | The numbers of Settings: each field's unit, range, hint and how a typed text is read and shown, applying a profile in one step, the seven strategies of All, the checks of a deal and which of them are exclusive (`Rules.EXCLUSIVE`; their starting values are `Market.CHECKS`), and the settings package (`Rules.export`, `Rules.import`), which checks every line and never runs text. Calls no game API. |
 | `Data.lua` | `F.Data` | SavedVariables layout, ordered migrations in `Data.open`, positions, journal and item statistics. At logout `D.fitSave` rounds history estimates while counting Lua constants. |
 | `History.lua` | `F.Data` | The price history as it is held and saved: daily records packed into strings, cold, warm and frozen fields, a house's saved chunks, and the census of them. Loads after `Data.lua`. A file may hold 200 locals; `tests/test_local_limit.py` asks for a split before that. |
@@ -70,6 +70,7 @@ namespace, here written as `F`.
 | `TradeBooks.lua` | `F.Trade` | Invoices, failed posts and merchant sales booked into the journal and the stock, sale rate, repairs of older entries. |
 | `TradeFight.lua` | `F.Trade` | The answers to an undercut and the order they are carried out in. |
 | `TradeVendor.lua` | `F.Trade` | What to sell to a merchant and the paced sale of it. |
+| `TradePrepare.lua` | `F.Trade` | The ways to sell the bags, priced a few items a frame before Plan or My items is drawn. `T.prepared` holds them for that one redraw; a click never reads them. |
 | `Mail.lua` | `F.Mail` | Paced looting of auction house mail; reading every auction mail once for the books; filling the letter the player writes with stock to sell (`Mail.attach`, never sends). |
 | `Analytics.lua` | `F.Analytics` | Own results, market lists (cached per scan), realm gold and stock, CSV export. |
 | `Season.lua` | `F.Season` | 25 December to 4 January: the dates, the Winter Veil goods and when they stop being a resale, the greeting, the figures of the 2026 card. |
@@ -209,6 +210,7 @@ OnUpdate (every frame, Engine.update)
   Share.step         delayed realm-channel answers, the next shared-scan message, the scan text and its sections built in slices
   Raw.step           import shared data
   Analytics.step     calculate market lists
+  UI.prepareRedraw   ways to sell the bags for Plan or My items, 4 ms a frame, while the page stays as it is; any change starts it over
   UI.sortStep        figures for sorting Deals by Sale chance or Est./day, 10 ms a frame, while the rows keep their order
   Advisor.houses     the next Between houses comparison, in slices, while the last one shows; only changed items where Share.changesSince can name them
   Data.repack        pack again item records unused for 5 minutes, not in combat

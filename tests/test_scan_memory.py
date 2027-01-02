@@ -129,12 +129,12 @@ class ScanMemoryTests(unittest.TestCase):
         Data.packHistory(h,true)
         assert(h.z and not rawget(h,'shared'))
         local decodes=0
-        local old=Data.decodeField
-        Data.decodeField=function(...) decodes=decodes+1; return old(...) end
+        local old=Data.coldPlace
+        Data.coldPlace=function(...) decodes=decodes+1; return old(...) end
         Data.reading(function()
             for i=1,1000 do assert(h.sales==nil) end
         end)
-        Data.decodeField=old
+        Data.coldPlace=old
         assert(decodes==1,decodes)
         assert(Data.rollbackStats(market))
         assert(h.sales and h.sales.pairs==99 and h.flow and h.flow.pairs==77)

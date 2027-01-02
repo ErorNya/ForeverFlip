@@ -668,6 +668,7 @@ local MESSAGES = {
     share_queued = "Sending the scan...",
     share_sent = "Scan sent.",
     share_declined = "Not sent: the scan is already there, or shared scans are not accepted.",
+    share_no_answer = "Not sent: nobody answered. A scan this large needs Forever Flip 0x38 or newer on the other side.",
     share_no_player = "No player with that name is online. In WoW Forever write the surname too.",
     share_writing = "Writing the scan as text. It opens when it is ready.",
     share_reading = "Reading the shared scan. A message says when its prices are in.",
@@ -1152,18 +1153,28 @@ local function menuClick(row)
     end
     local request = { id = id }
     UI.pendingMenu = request
-    C_Timer.After(0, function()
-        if UI.pendingMenu == request then
-            UI.pendingMenu = nil
-            if
-                UI.frame:IsVisible()
-                and UI.win.view == "codex"
-                and not (UI.capturing or UI.materialRun or F.Trade.busy())
-            then
-                F.Engine.try("menu", UI.show, request.id)
+    local function open()
+        if UI.pendingMenu ~= request then
+            return
+        end
+        local ready = UI.frame:IsVisible()
+            and UI.win.view == "codex"
+            and not (UI.capturing or UI.materialRun or F.Trade.busy())
+        if ready then
+            F.Engine.try("menu", UI.prepare, request, UI.preparePage(request.id), UI.PREPARE_OPEN_MS)
+            if request.job then
+                C_Timer.After(0, open)
+                return
             end
         end
-    end)
+        UI.pendingMenu = nil
+        if ready then
+            F.Trade.prepared = request.done
+            F.Engine.try("menu", UI.show, request.id)
+            F.Trade.prepared = nil
+        end
+    end
+    C_Timer.After(0, open)
 end
 
 local function category(parent, label, sub)

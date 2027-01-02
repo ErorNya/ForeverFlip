@@ -35,6 +35,7 @@ M.env = {
     canDisenchant = unknown, -- Disenchant.canDisenchant()
     disenchantValue = unknown, -- Disenchant.value(id)
     decodeDays = unknown, -- Data.decodeDays(text): daily rows kept as one string
+    soldDays = unknown, -- Data.soldDays(h, first, today, site): the sales in them, added up
     clock = function()
         return 0
     end,
@@ -1171,14 +1172,6 @@ function M.dailySales(h, now, span, site)
     if type(h) ~= "table" then
         return nil
     end
-    local days = h.days
-    local retained = site and h.siteSoldDays or not site and h.localSoldDays
-    if type(days) ~= "table" then
-        if not retained then
-            return nil
-        end
-        days = {}
-    end
     local today = math.floor((now or M.env.clock()) / 86400)
     span = span or M.MONTH_KEPT
     if site and h.fd then
@@ -1190,25 +1183,37 @@ function M.dailySales(h, now, span, site)
         end
     end
     local first = today - span + 1
-    local units, covered, last = 0, 0, nil
-    for _, day in ipairs(days) do
-        local d = type(day) == "table" and day.d
-        if type(d) == "number" and d >= first and d <= today then
-            local shared = U.dayShared(day)
-            local sold
-            if site and shared then
-                sold = day.ls and (day.cs or 0) or day.s or 0
-            elseif not site then
-                sold = day.ls or not shared and day.s or U.dayLm(day) and 0
+    local retained = site and h.siteSoldDays or not site and h.localSoldDays
+    local units, covered, last, oldest = M.env.soldDays(h, first, today, site)
+    if not units then
+        local days = h.days
+        if type(days) ~= "table" then
+            if not retained then
+                return nil
             end
-            if type(sold) == "number" and sold >= 0 and sold < huge then
-                units, covered = units + sold, covered + 1
-                last = d
+            days = {}
+        end
+        units, covered, last = 0, 0, nil
+        oldest = days[1] and days[1].d
+        for _, day in ipairs(days) do
+            local d = type(day) == "table" and day.d
+            if type(d) == "number" and d >= first and d <= today then
+                local shared = U.dayShared(day)
+                local sold
+                if site and shared then
+                    sold = day.ls and (day.cs or 0) or day.s or 0
+                elseif not site then
+                    sold = day.ls or not shared and day.s or U.dayLm(day) and 0
+                end
+                if type(sold) == "number" and sold >= 0 and sold < huge then
+                    units, covered = units + sold, covered + 1
+                    last = d
+                end
             end
         end
     end
     if retained or units > 0 then
-        local before = days[1] and days[1].d or today + 1
+        local before = oldest or today + 1
         local prices = site and h.sharedDays or not site and h.mo
         local older, sum, latest = M.ringBefore(retained, today, span, before)
         local counted = 0
@@ -2188,8 +2193,21 @@ M.LISTED_AGE = 24 * 3600
 -- older than M.LISTED_AGE. Buyers take the cheapest lot first, so these units sell before a lot
 -- posted at `price` (the queue, below): posting cheaper jumps them, posting dearer adds them.
 -- `queue.ahead`: the units counted by a price check newer than that scan (Trade.unitsBelow).
--- One quote asks at several prices of the same item in a row, so the lots read last are kept.
-local readLots, readSeq
+-- One quote asks at several prices of an item, and a redraw of My items or the plan asks for every stack
+-- in the bags again, so the lots read last are kept by their text.
+M.LOTS_KEPT = 256
+local readLots, readCount = {}, 0
+local function lotsOf(text)
+    local seq = readLots[text]
+    if not seq then
+        if readCount >= M.LOTS_KEPT then
+            readLots, readCount = {}, 0
+        end
+        seq = M.unpackLots(text)
+        readLots[text], readCount = seq, readCount + 1
+    end
+    return seq
+end
 function M.listedBelow(h, price, now, queue)
     if queue and U.finite(queue.ahead) then
         return queue.ahead
@@ -2209,10 +2227,10 @@ function M.listedBelow(h, price, now, queue)
         end
         return units
     end
-    if readLots ~= h.lots or not readSeq then
-        readLots, readSeq = h.lots, M.unpackLots(h.lots)
+    if type(h.lots) ~= "string" then
+        return 0
     end
-    local seq = readSeq
+    local seq = lotsOf(h.lots)
     for i = 1, #seq, 3 do
         if seq[i] < price then
             units = units + seq[i + 1]

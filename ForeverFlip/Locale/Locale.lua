@@ -906,6 +906,7 @@ local function ukrainian() return {
     ["Sending the scan..."] = "Надсилаю скан...",
     ["Scan sent."] = "Скан надіслано.",
     ["Not sent: the scan is already there, or shared scans are not accepted."] = "Не надіслано: цей скан там уже є або скани інших не приймають.",
+    ["Not sent: nobody answered. A scan this large needs Forever Flip 0x38 or newer on the other side."] = "Не надіслано: ніхто не відповів. Для такого великого скану іншому гравцеві потрібен Forever Flip 0x38 або новіший.",
     ["No player with that name is online. In WoW Forever write the surname too."] = "Гравця з таким ім'ям немає в мережі. У WoW Forever пишіть і прізвище.",
     ["Writing the scan as text. It opens when it is ready."] = "Записую скан текстом. Він відкриється, коли буде готовий.",
     ["Reading the shared scan. A message says when its prices are in."] = "Читаю скан. Коли ціни додадуться, з'явиться повідомлення.",

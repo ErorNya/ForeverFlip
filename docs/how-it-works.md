@@ -1226,11 +1226,12 @@ player's own realm on import; prices from unrelated realms are rejected.
   import. `FF3` adds the daily records `o.cheapest.usual.units.sold`; `FF2` has the same form, but
   its sales were counted before the repost protection, so only its prices are read. `FF4|<length>|<block>|...` is an FF3 text
   packed in blocks with the client's Deflate. It is sent only when the FF3 text needs more than `S.MAX_PARTS` parts, because
-  0x37 and older cannot read it.
+  0x37 and older cannot read it. A text over `S.PACKED_TEXT` characters is not packed, because readers refuse it.
 - **Sections (FF5).** Between two clients with 0x38 a scan goes in binary sections (`ShareSections.lua`): the FF3 records of
   about 1,000 items with the numbers of one kind side by side, prices in steps of 2% and differences instead of numbers, packed with
   Deflate. Commodities and other plain items come first, then gear with a sale or three days of records, then other gear. A
-  real house of 33,837 items takes 1,275 messages, FF4 3,517 and FF3 8,213.
+  real house of 33,837 items takes 1,275 messages, FF4 3,517 and FF3 8,213. The limits of the texts do not count here. A receiver takes at
+  most `S.MOST_SECTIONS` sections, about 150,000 items, and the gear at the end stays out past that.
 - **Who gets which form.** The sender asks with `!V|<id>|<scope>|<time>`, and a player with 0x38 whispers `!W|<id>|5` back, or `0`
   when they have the scan or accept none. After 5 seconds (`S.ANSWER`) the sections go to those who asked for them, and the text
   after them if somebody stayed silent, as every version before 0x38 does. On the realm channel `!H|...|4|5` offers both forms.
@@ -1248,7 +1249,8 @@ player's own realm on import; prices from unrelated realms are rejected.
   - Whispers go every 0.4 seconds (`S.WHISPER_PACE`), because the client's allowance leaves them out outside instances. After a refusal they go
     one a second for a minute. The client takes a whisper to any name. When it prints that nobody online has it
     (`ERR_CHAT_PLAYER_NOT_FOUND_S`), `S.onSystem` drops everything still waiting for that name.
-  - At most 5000 parts (`S.MAX_PARTS`): a larger scan is neither announced nor sent. On the realm
+  - A text has at most 5000 parts (`S.MAX_PARTS`). A house too large for that, such as a real one of 52,414 items with 7,054 parts packed, goes in
+    sections only (2,430 messages), so 0x37 and older get nothing. A client without the game's Deflate has no sections and sends nothing then. On the realm
     channel one copy of each form is sent at a time.
   - The receiver joins the parts and drops an incomplete scan when no part came for 5 minutes; a
     sender has one scan being received at a time.

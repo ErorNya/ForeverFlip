@@ -2773,7 +2773,7 @@ end
 -- the player decides: "undecided" until they make a choice. An undecided item goes neither to
 -- the merchant's list nor to Post AH-worthy. Returns way, value, quote, routes, chosen, strategy
 -- (the Deals strategy that holds the way, or nil).
-function T.sellWay(key, id, count, slice, loose)
+local function workWay(key, id, count, slice, loose)
     local name, value, q = T.bestWay(key, id, slice)
     if not q then
         return name, value, q, nil, false
@@ -2837,6 +2837,22 @@ function T.sellWay(key, id, count, slice, loose)
         return "auction", q.net, q, routes, false
     end
     return name, value, q, routes, false
+end
+
+-- With `slice.ways` (a table) each way is worked out once for the slice, or for the redraw (T.prepared).
+function T.sellWay(key, id, count, slice, loose)
+    local pass = T.prepared or slice
+    local ways = count and pass and pass.ways
+    if not ways then
+        return workWay(key, id, count, slice, loose)
+    end
+    local at = key .. (loose and "|loose|" or "|") .. count
+    local w = ways[at]
+    if not w then
+        w = { workWay(key, id, count, slice, loose) }
+        ways[at] = w
+    end
+    return w[1], w[2], w[3], w[4], w[5], w[6]
 end
 
 -- Every sellable bag item, not only purchases: vendor-deal stock, stock bought from the shopping

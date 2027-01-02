@@ -535,8 +535,9 @@ local function rowOf(key, h, b)
             return
         end
         local now = b.now
-        local s = F.Market.saleability(h, market, now)
+        -- Before the sale rate, which then adds up these rows instead of reading their text once more.
         local days = type(h.days) == "table" and h.days or {}
+        local s = F.Market.saleability(h, market, now)
         local today = days[#days]
         -- The last daily record is an earlier day's while no scan has listed the item today.
         local cheap = today and today.d == math.floor(now / DAY) and today.min or nil

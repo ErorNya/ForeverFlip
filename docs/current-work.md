@@ -165,6 +165,24 @@ Four reports two players made on Discord on 31 December. The maintainer asked to
   it for 30 days, one line of text a day (`Data.eachPastSale`). In the simulated client 4,031 sales in 30 days took 114 KB, and the period was worked out in 0.6 ms
   instead of 0.3 to 0.4, after 4 ms the first time. Days from before the update stay without items.
 
+- A player could not share their scan (T359, Discord, 2 January 2027): "The scan is too large to share: receivers take at most 5000 parts". `Share.build` stopped
+  at 4.8 million characters, the limit of a packed text, before it wrote the sections, which have no such limit. Sections are now written for a house of any size. The
+  same message also came on a smaller house when nobody took the scan: the maintainer's own of 52,414 items needs 7,054 parts packed, so it has no text to fall back on. It now
+  says that the scan was declined or that nobody answered. 0x37 and older cannot be sent such a house. Checked with simulated clients and the maintainer's saved
+  house. The longest frame while a made-up house of 60,000 items is written was 12.6 ms there, and 10 ms for 44,000. Not checked in the game. T273 to T358 are taken by
+  the branch `ff-farm`.
+
+- Undercuts stopped with "attempt to concatenate a nil value" while a buy-out ran (T364), found on 2 January 2027 as two errors of 30 and 31 December in the maintainer's Retail
+  save. `orderDetails` joined the texts of each tile, and the game gives nil for a tile without a note. The simulated client gave "", so the tests passed. The
+  page is the same on Forever. 0x40b has the fault. Not checked in the game.
+- The performance audit of 2 January 2027 (`docs/audits/performance-audit-2027-01-02.md` in the workspace) made the redraws of the Advisor's plan and My items a third faster
+  and the work after a scan 8% shorter (T365). Results over a real save are the same. Left open there: the 90 to 390 ms frames of the December trace were not reproduced, so
+  a new trace from the game is needed.
+- Plan and My items price the bags over several frames (T366, `Modules/TradePrepare.lua`), because both stopped the game for one long frame with full bags. The longest frame of a
+  redraw went from 47 to 8 ms and from 22 to 5 ms in the simulated client, and both pages showed the same texts as one pass over a real save. The first opening of Plan in a
+  session still has a frame of 28 ms, because it also counts the other Advisor pages. Redraws after the player's own click work as before, in one frame. Not checked in
+  the game. T360 to T363 and T367 are taken by `ff-farm`.
+
 ### From the study of nine auction videos
 
 The maintainer approved the plan of 31 December (`docs/plans/ff-videos-plan-2026-12-31.md` in the workspace, outside this repository), and it was built the same day on the
