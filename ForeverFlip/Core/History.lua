@@ -1109,7 +1109,7 @@ D.historyStats.warmOpened = 0
 --
 -- The copies of the last D.SCRATCH_KEEP records are kept, so a sweep's peak memory stays that of a
 -- few records (a sweep reads one record at a time; one read again later is decoded again), and of
--- the other tables only the field asked for is decoded (D.decodeField).
+-- the other tables only the field asked for is decoded (D.coldPlace).
 D.SCRATCH_KEEP = 16
 local scratchRing, scratchAt, readingDepth = nil, 0, 0
 D.historyStats.inPlace = 0
@@ -2024,6 +2024,62 @@ local function counted(s)
     end
 end
 
+-- What Market.dailySales adds up over the daily rows, read from the packed text without a table for each
+-- row: units sold on the days `first` to `today`, those days, the last of them and the first day kept.
+-- Nil when the rows are open, or hold anything but plain numbers above zero: the caller then reads h.days.
+local SOLD_ROW = "^" .. ("([%d%.]*),?"):rep(12) .. "([%d%.]*);?()"
+function D.soldDays(h, first, today, site)
+    h = readingDepth > 0 and type(h) == "table" and D.plainRecord(h)
+    if not h or getmetatable(h) ~= D.HISTORY_MT or rawget(h, "days") ~= nil then
+        return nil
+    end
+    local s = scratchOf(h)
+    local text = s.days == nil and packedField(h, "dz")
+    local colon = type(text) == "string" and find(text, ":", 1, true)
+    if not colon or sub(text, 1, colon - 1) ~= D.DZ_VERSION then
+        return nil
+    end
+    local pos, size = colon + 1, #text
+    local units, covered, last, oldest = 0, 0, nil, nil
+    while pos <= size do
+        local _, _, d, m, min, _, own, _, cm, cmin, lm, _, ls, cs, flag, stop = find(text, SOLD_ROW, pos)
+        if not stop or stop <= size and byte(text, stop - 1) ~= 59 then
+            return nil
+        end
+        local day = asNumber(d)
+        if not day then
+            return nil
+        end
+        oldest = oldest or day
+        if day >= first and day <= today then
+            -- As U.dayShared and U.dayLm read the sources of a row.
+            local shared = cm ~= "" or cmin ~= "" or flag == "1" or flag == "3"
+            local sold
+            if site then
+                sold = shared and (ls ~= "" and (cs == "" and "0" or cs) or own == "" and "0" or own)
+            elseif ls ~= "" then
+                sold = ls
+            elseif not shared and own ~= "" then
+                sold = own
+            elseif lm ~= "" or (flag == "2" or flag == "3") and (m ~= "" or min ~= "") then
+                sold = "0"
+            end
+            if sold then
+                sold = asNumber(sold)
+                if not sold then
+                    return nil
+                end
+                if sold >= 0 then
+                    units, covered, last = units + sold, covered + 1, day
+                end
+            end
+        end
+        pos = stop
+    end
+    counted(s)
+    return units, covered, last, oldest
+end
+
 local function readDays(h)
     local s = scratchOf(h)
     local borrow = borrowing and readingDepth == 1
@@ -2043,12 +2099,37 @@ local function readDays(h)
     return s.days or nil
 end
 
+-- Where the value of field `k` starts in the packed text of `h`, or nil. The places passed on the way are
+-- kept with the scratch copy: one sale chance asks for four of these fields, and each look walked the
+-- text from its start (D.decodeField).
+function D.coldPlace(s, text, k)
+    if not s.places or s.coldText ~= text then
+        local colon = type(text) == "string" and find(text, ":", 1, true)
+        local good = colon and sub(text, 1, colon - 1) == D.Z_VERSION and byte(text, colon + 1) == 123
+        s.coldText, s.places, s.walk = text, {}, good and colon + 2 or nil
+    end
+    local places, i = s.places, s.walk
+    while not places[k] and i and byte(text, i) ~= 125 do
+        local name, at = decodeValue(text, i)
+        i = name ~= nil and skipValue(text, at) or nil
+        if name ~= nil and not places[name] then
+            places[name] = at
+        end
+        s.walk = i
+    end
+    return places[k]
+end
+
 local absent = {}
 local function readCold(h, k)
     local s = scratchOf(h)
     local v = s.cold[k]
     if v == nil then
-        v = D.decodeField(packedField(h, "z"), D.Z_VERSION, k)
+        local text = packedField(h, "z")
+        local at = D.coldPlace(s, text, k)
+        if at then
+            v = decodeValue(text, at)
+        end
         if k == "sales" then
             F.Release38.sales(v)
         end

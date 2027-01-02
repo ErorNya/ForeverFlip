@@ -353,6 +353,9 @@ function E.wireMarket()
         decodeDays = function(text)
             return F.Data.decodeDays(text)
         end,
+        soldDays = function(h, first, today, site)
+            return F.Data.soldDays(h, first, today, site)
+        end,
         kindOf = function(id)
             return F.AH and F.AH.kindOf and F.AH.kindOf(id)
         end,

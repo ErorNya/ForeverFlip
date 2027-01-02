@@ -326,8 +326,8 @@ class ReadingInPlaceTests(unittest.TestCase):
     def test_nested_reads_distinguish_a_stored_false_from_a_missing_field(self):
         run(RECORD + '''
         local h=setmetatable({z=D.Z_VERSION..':'..D.encodeValue({sales=false})},D.HISTORY_MT)
-        local reads,decode=0,D.decodeField
-        D.decodeField=function(...) reads=reads+1; return decode(...) end
+        local reads,place=0,D.coldPlace
+        D.coldPlace=function(...) reads=reads+1; return place(...) end
         D.reading(function()
             assert(h.sales==false and h.flow==nil)
             D.reading(function() assert(h.flow==nil and h.sales==false) end)

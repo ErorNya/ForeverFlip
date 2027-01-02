@@ -75,6 +75,9 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 - `tests/test_page_cost.py` counts the Lua steps and calls of a redraw of Deals, the Advisor and Buy, so a change that makes one of them dear fails a test. On a made-up house with 2,600 deals
   the plan went from 1.73 to 1.20 million steps (12.8 to 5.5 ms), Deals from 2.36 to 2.02 million (9.8 to 8.4 ms) and an open Best buys without news from 1.77 to 0.04 million.
+- `Data.soldDays` adds up the sales of the packed daily rows without a table for each day, `Data.coldPlace` finds a packed field once per record, and
+  `Market.listedBelow` keeps the lots of 256 items. On a real save with 338,862 auctions the plan's redraw went from 50 to 34 ms, My items from 25 to 16 ms and the work after a scan
+  from 11.4 to 10.5 s in the simulated client. `tests/test_packed_sums.py` holds that the sums equal those of the decoded rows.
 - The simulated client gives nil for an empty font string, as the game does, when a test sets `emptyIsNil`. The buy-out tests set it.
 - `Deals.advise` judges the auctions open on Buy with `Deals.evaluate` and lists nothing. `Market.flipAt`, `Market.convert`, `Market.listVerdict` and `Market.endingLead` are
   pure and have tests with figures worked out by hand.
