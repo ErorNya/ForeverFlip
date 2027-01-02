@@ -9,6 +9,8 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ## [Unreleased]
 
+## [4.0.0-beta.2] - 2027-01-02
+
 ### Added
 
 - **Farm says where to spend the time you have.** The new tab lists which ore, herbs or cloth to gather in which zone and which merchant sells goods that bring more at the
@@ -4784,7 +4786,8 @@ First public release.
 - English and Ukrainian interface.
 - Slash commands `/ff`, `/ff diag`, `/ff rescan`, `/ff lang`.
 
-[Unreleased]: ../../compare/v4.0.0-beta.1...HEAD
+[Unreleased]: ../../compare/v4.0.0-beta.2...HEAD
+[4.0.0-beta.2]: ../../compare/v4.0.0-beta.1...v4.0.0-beta.2
 [4.0.0-beta.1]: ../../compare/v3.9.0...v4.0.0-beta.1
 [3.9.0]: ../../compare/v3.9.0-beta.4...v3.9.0
 [3.9.0-beta.4]: ../../compare/v3.9.0-beta.3...v3.9.0-beta.4
