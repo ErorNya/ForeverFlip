@@ -31,7 +31,7 @@ end
 -- Sheets
 -- A sheet is 64 x 64 squares; pack.mjs, sheet() says what is in one.
 local function grid(sheets)
-    return { data = sheets, sheets = {}, n = 0, more = {}, marks = {}, highs = {} }
+    return { data = sheets, sheets = {}, n = 0, more = {}, marks = {}, highs = {}, overs = {} }
 end
 
 local function open(id)
@@ -80,13 +80,7 @@ local function unfold(level, key)
         return false
     end
     local base = floor(key / 64) * 64 * WIDE + key % 64 * 64
-    local high = {}
-    for i = 1, 1024 do
-        local step = byte(raw, 4096 + i)
-        local before = i % 32 ~= 1 and high[i - 1] or high[i - 32] or 0
-        high[i] = before + (step > 127 and step - 256 or step)
-    end
-    level.highs[key] = high
+    local overs = level.overs
     local more, marks = level.more, level.marks
     local at, c, square, k = 5121, 0, nil, 0
     while at <= #raw do
@@ -98,9 +92,8 @@ local function unfold(level, key)
             square = here
             local id = here + k * FLOOR
             local over, mark, n = byte(raw, at, at + 2)
-            local two = floor(c / 128) * 32 + floor(c % 64 / 2) + 1
             marks[id] = mark
-            high[id] = high[two] * 8 + (over - 128) * 2
+            overs[id] = (over - 128) * 2
             local list = more[id] or {}
             more[id] = list
             for i = at + 3, at + 2 + n do
@@ -136,12 +129,24 @@ local function markOf(level, id)
     return cell(level, id % WIDE, floor(id / WIDE))
 end
 
+-- The heights of a sheet are read only for those a way crosses.
 local function highOf(level, id)
     local key = id % FLOOR
     local x, y = key % WIDE, floor(key / WIDE)
     cell(level, x, y)
-    local high = level.highs[floor(y / 64) * 64 + floor(x / 64)]
-    return id >= FLOOR and high[id] or high[floor(y % 64 / 2) * 32 + floor(x % 64 / 2) + 1] * 8
+    local sheet = floor(y / 64) * 64 + floor(x / 64)
+    local high = level.highs[sheet]
+    if not high then
+        high = {}
+        local raw = level.sheets[sheet]
+        for i = 1, 1024 do
+            local step = byte(raw, 4096 + i)
+            local before = i % 32 ~= 1 and high[i - 1] or high[i - 32] or 0
+            high[i] = before + (step > 127 and step - 256 or step)
+        end
+        level.highs[sheet] = high
+    end
+    return high[floor(y % 64 / 2) * 32 + floor(x % 64 / 2) + 1] * 8 + (id >= FLOOR and level.overs[id] or 0)
 end
 
 local function wet(mark)
@@ -156,45 +161,60 @@ end
 -- `straight` leaves out the corners.
 local function ways(level, id, out, cost, straight)
     local n = 0
-    local function add(other, c, mark)
-        n = n + 1
-        out[n], cost[n] = other, wet(mark) and c * WET or c
-    end
     if id < FLOOR then
         local x, y = id % WIDE, floor(id / WIDE)
-        local here = cell(level, x, y)
-        local e, s, w, u = cell(level, x + 1, y), cell(level, x, y + 1), cell(level, x - 1, y), cell(level, x, y - 1)
+        local cx, cy = x % 64, y % 64
+        local here, e, s, w, u, se, ne, sw, nw
+        local raw = cx > 0 and cx < 63 and cy > 0 and cy < 63 and level.sheets[(y - cy) + (x - cx) / 64]
+        if raw then
+            -- All nine squares are in one sheet, as for 94 of a hundred.
+            local at = cy * 64 + cx + 1
+            nw, u, ne = byte(raw, at - 65, at - 63)
+            w, here, e = byte(raw, at - 1, at + 1)
+            sw, s, se = byte(raw, at + 63, at + 65)
+        else
+            here = cell(level, x, y)
+            e, s, w, u = cell(level, x + 1, y), cell(level, x, y + 1), cell(level, x - 1, y), cell(level, x, y - 1)
+        end
         -- 2 in a square: no way east; 4: none south.
         local east, south = e > 0 and here % 4 < 2, s > 0 and here % 8 < 4
         local west, north = w > 0 and w % 4 < 2, u > 0 and u % 8 < 4
         if east then
-            add(id + 1, 10, e)
+            n = n + 1
+            out[n], cost[n] = id + 1, e % 32 >= 16 and 10 * WET or 10
         end
         if south then
-            add(id + WIDE, 10, s)
+            n = n + 1
+            out[n], cost[n] = id + WIDE, s % 32 >= 16 and 10 * WET or 10
         end
         if west then
-            add(id - 1, 10, w)
+            n = n + 1
+            out[n], cost[n] = id - 1, w % 32 >= 16 and 10 * WET or 10
         end
         if north then
-            add(id - WIDE, 10, u)
+            n = n + 1
+            out[n], cost[n] = id - WIDE, u % 32 >= 16 and 10 * WET or 10
         end
         if not straight then
-            local t = east and south and cell(level, x + 1, y + 1) or 0
+            local t = east and south and (se or cell(level, x + 1, y + 1)) or 0
             if t > 0 and e % 8 < 4 and s % 4 < 2 then
-                add(id + 1 + WIDE, 14, t)
+                n = n + 1
+                out[n], cost[n] = id + 1 + WIDE, t % 32 >= 16 and 14 * WET or 14
             end
-            t = east and north and cell(level, x + 1, y - 1) or 0
+            t = east and north and (ne or cell(level, x + 1, y - 1)) or 0
             if t > 0 and t % 8 < 4 and u % 4 < 2 then
-                add(id + 1 - WIDE, 14, t)
+                n = n + 1
+                out[n], cost[n] = id + 1 - WIDE, t % 32 >= 16 and 14 * WET or 14
             end
-            t = west and south and cell(level, x - 1, y + 1) or 0
+            t = west and south and (sw or cell(level, x - 1, y + 1)) or 0
             if t > 0 and w % 8 < 4 and t % 4 < 2 then
-                add(id - 1 + WIDE, 14, t)
+                n = n + 1
+                out[n], cost[n] = id - 1 + WIDE, t % 32 >= 16 and 14 * WET or 14
             end
-            t = west and north and cell(level, x - 1, y - 1) or 0
+            t = west and north and (nw or cell(level, x - 1, y - 1)) or 0
             if t > 0 and t % 8 < 4 and t % 4 < 2 then
-                add(id - 1 - WIDE, 14, t)
+                n = n + 1
+                out[n], cost[n] = id - 1 - WIDE, t % 32 >= 16 and 14 * WET or 14
             end
         end
     else
@@ -209,7 +229,8 @@ local function ways(level, id, out, cost, straight)
     end
     local list = level.more[id]
     for i = 1, list and #list or 0 do
-        add(list[i], 10, markOf(level, list[i]))
+        n = n + 1
+        out[n], cost[n] = list[i], wet(markOf(level, list[i])) and 10 * WET or 10
     end
     return n
 end
@@ -281,8 +302,14 @@ local function search(level, start, ends, aim, inside, most)
             left[i] = best + l.wait / 8
         end
     end
+    local aimX = aim % FLOOR % WIDE
+    local aimY = floor(aim % FLOOR / WIDE)
     local function guess(id)
-        local d = between(id, aim)
+        local key = id % FLOOR
+        local x = key % WIDE
+        local dx, dy = x - aimX, (key - x) / WIDE - aimY
+        dx, dy = dx < 0 and -dx or dx, dy < 0 and -dy or dy
+        local d = dx < dy and 4 * dx + 10 * dy or 10 * dx + 4 * dy
         for i = 1, #lifts do
             d = min(d, between(id, lifts[i].leave) + left[i])
         end
@@ -324,14 +351,12 @@ local function search(level, start, ends, aim, inside, most)
             local here = cost[id]
             for i = 1, ways(level, id, out, price) do
                 local o = out[i]
-                if not over[o] then
+                local c, known = here + price[i], cost[o]
+                if not over[o] and (not known or c < known) then
                     local key = o % FLOOR
-                    if not inside or inside[floor(key / WIDE / 8) * WIDE + floor(key % WIDE / 8)] then
-                        local c = here + price[i]
-                        if c < (cost[o] or huge) then
-                            cost[o], came[o], via[o] = c, id, nil
-                            push(heap, rank, o, c + guess(o))
-                        end
+                    if known or not inside or inside[floor(key / WIDE / 8) * WIDE + floor(key % WIDE / 8)] then
+                        cost[o], came[o], via[o] = c, id, nil
+                        push(heap, rank, o, c + guess(o))
                     end
                 end
             end

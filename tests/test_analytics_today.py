@@ -233,6 +233,20 @@ class OverviewTests(unittest.TestCase):
         end
         opens(o.goldKeys[1].segment,'journal')''')
 
+    def test_loot_in_the_bags_is_on_selling_and_in_analytics(self):
+        run(BASE + '''UI.show('analytics')
+        local before = UI.overview.goldKeys[4].amount
+        -- Farmed, never bought: no position in the journal, only a price from the scan.
+        addItem(2770, 'Copper Ore', 5, 'commodity')
+        F.Data.market(F.db, F.Engine.scope()).history['c:2770'] = { scan = { low = 200, at = now } }
+        putBag(0, 9, 2770, 20, 'Copper Ore')
+        F.AH.invalidateBags() F.Engine.changed()
+        UI.show('analytics')
+        assert(UI.overview.goldKeys[4].amount == before + 4000, UI.overview.goldKeys[4].amount)
+        local found
+        for _, item in ipairs((F.Trade.toPostAll())) do found = found or item.key == 'c:2770' end
+        assert(found, 'Selling offers it')''')
+
     def test_purchased_lots_use_costs_and_losses_and_open_the_right_journal(self):
         run(BASE + '''c.lots = {
             {id=1,at=now-55,key='c:10',mode='flip',qty=3,sold=3,left=0,cost=500,received=400,lost=50},

@@ -1,4 +1,5 @@
--- Places of ore and herbs on a map: the map pages of the Farm tab, the game's own world map and the minimap.
+-- Places of ore and herbs, and merchants, on a map: the map pages of the Farm tab, the game's own world map and the
+-- minimap, which shows no merchants.
 -- Everything is a plain texture of ours in a frame of ours. The game's map is never asked through its own Lua
 -- methods: it tells by its events when it opens and which zone it shows.
 local F = ForeverFlip
@@ -97,12 +98,28 @@ function M.canvas(frame, centre, text)
             dot.cell = cell
             cut(dot, cell)
         end
-        size = size * cell.more
-        dot:SetDrawLayer("ARTWORK", level or 1)
-        dot:SetVertexColor(colour[1], colour[2], colour[3], alpha or 1)
-        dot:SetSize(size, size)
-        dot:SetPoint("CENTER", frame, corner, x, -y)
-        dot:Show()
+        size, level, alpha = size * cell.more, level or 1, alpha or 1
+        -- Each of these crosses into the game, and a redraw changes one of them for most dots, or none.
+        if dot.level ~= level then
+            dot.level = level
+            dot:SetDrawLayer("ARTWORK", level)
+        end
+        if dot.colour ~= colour or dot.alpha ~= alpha then
+            dot.colour, dot.alpha = colour, alpha
+            dot:SetVertexColor(colour[1], colour[2], colour[3], alpha)
+        end
+        if dot.size ~= size then
+            dot.size = size
+            dot:SetSize(size, size)
+        end
+        if dot.atX ~= x or dot.atY ~= y then
+            dot.atX, dot.atY = x, y
+            dot:SetPoint("CENTER", frame, corner, x, -y)
+        end
+        if not dot.on then
+            dot.on = true
+            dot:Show()
+        end
         return dot
     end
     -- A light line with a dark one under it, which stays in sight over snow as over a forest.
@@ -124,7 +141,10 @@ function M.canvas(frame, centre, text)
     end
     function draw.finish()
         for i = draw.dots + 1, #dots do
-            dots[i]:Hide()
+            if dots[i].on then
+                dots[i].on = false
+                dots[i]:Hide()
+            end
         end
         for i = draw.lines + 1, #lines do
             lines[i][1]:Hide()
@@ -281,18 +301,31 @@ function M.drawShops(draw, shops, o)
     end
 end
 
+-- The merchants in yards, for the pointer: { x, y, shop }.
+local function stands(shops, wide, high)
+    local out = {}
+    for i, s in ipairs(shops or {}) do
+        out[i] = { x = s.x * wide, y = s.y * high, shop = s }
+    end
+    return out
+end
+
 -- Places a few pixels apart are one dot: the thickest zone has a thousand of them, one over another.
 -- { x, y, group, places, n = 1 when one player reported them all, from = the addon when only others know them,
 -- of = { places } }.
-local joined = setmetatable({}, { __mode = "k" })
+local joined, columns = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" })
 function M.join(places, near)
     local kept = joined[places]
     if kept and kept.near == near then
         return kept
     end
-    local p, out = { n = #places, x = {}, y = {}, k = {} }, { near = near }
-    for i, e in ipairs(places) do
-        p.x[i], p.y[i], p.k[i] = e.x, e.y, e.group
+    local p, out = columns[places], { near = near }
+    if not p then
+        p = { n = #places, x = {}, y = {}, k = {} }
+        for i, e in ipairs(places) do
+            p.x[i], p.y[i], p.k[i] = e.x, e.y, e.group
+        end
+        columns[places] = p
     end
     for _, group in ipairs({ "herb", "ore" }) do
         for _, s in
@@ -300,13 +333,14 @@ function M.join(places, near)
                 return k == group
             end, near, true))
         do
-            local of, reported, from = {}, 1, places[s.of[1]].from
-            for i, at in ipairs(s.of) do
+            local of, reported, from = s.of, 1, places[s.of[1]].from
+            for i, at in ipairs(of) do
                 of[i] = places[at]
                 reported = places[at].n == 1 and reported or nil
                 from = places[at].from and from
             end
-            out[#out + 1] = { x = s.x, y = s.y, group = group, places = s.n, n = reported, from = from, of = of }
+            s.group, s.places, s.n, s.from = group, s.n, reported, from
+            out[#out + 1] = s
         end
     end
     joined[places] = out
@@ -341,12 +375,15 @@ end
 
 -- The spot under the pointer, `x` and `y` in yards.
 function M.near(spots, x, y, reach)
-    local best, at, d = nil, nil, reach
-    local here = { x = x, y = y }
-    for i, s in ipairs(spots) do
-        local n = s and apart(s, here) or math.huge
-        if n <= d then
-            best, at, d = s, i, n
+    local best, at, d = nil, nil, reach * reach
+    for i = 1, #spots do
+        local s = spots[i]
+        if s then
+            local dx, dy = s.x - x, s.y - y
+            local n = dx * dx + dy * dy
+            if n <= d then
+                best, at, d = s, i, n
+            end
         end
     end
     return best, at
@@ -390,15 +427,15 @@ function M.tip(owner, map, spot, state, more, hint)
     UI.tipShow(GameTooltip)
 end
 
--- What a merchant has that pays, for his tooltip.
-function M.tipShop(owner, shop)
+-- What a merchant has that pays, for his tooltip. `still`: on a map where a click on him does nothing.
+function M.tipShop(owner, shop, still)
     local card = V.shopCard(shop)
     GameTooltip:SetOwner(owner, "ANCHOR_CURSOR")
     GameTooltip:SetText(card.head, 1, 0.82, 0)
     for _, line in ipairs(card.lines) do
         GameTooltip:AddDoubleLine(line[1], line[2] or "", 0.75, 0.75, 0.8, 1, 1, 1)
     end
-    if card.hint then
+    if card.hint and not still then
         GameTooltip:AddLine(card.hint, 0.56, 0.85, 0.48)
     end
     UI.tipShow(GameTooltip)
@@ -417,18 +454,27 @@ end
 
 -- The Map page of the Farm tab
 -- A zone or a continent as the game draws it, with the places, the route and the merchants of the page on it. It is
--- walked through as the game's own: a left click goes in, a right click goes back out. `text(parent, font)` makes a
--- font string in the look of the window.
+-- walked through as the game's own: a left click goes in, a right click goes back out. The wheel enlarges it at the
+-- pointer, and then the left button drags it. `text(parent, font)` makes a font string in the look of the window.
+-- The panel is the window onto the map, `sheet` is the map in its enlarged size; words that stay in place go on
+-- `panel.over`.
+local STEP, STEPS = 1.25, 7 -- a notch of the wheel, and how many there are: 4.8 times at most
+local DRAG = 5 -- pixels the pointer moves before a click is a drag, as on the game's own map
 function M.panel(parent, text)
     local panel = CreateFrame("Button", nil, parent)
+    panel:SetClipsChildren(true)
     local back = panel:CreateTexture(nil, "BACKGROUND", nil, -8)
     back:SetAllPoints()
     back:SetColorTexture(COLOURS.hole[1], COLOURS.hole[2], COLOURS.hole[3], 1)
-    local top = CreateFrame("Frame", nil, panel)
+    local sheet = CreateFrame("Frame", nil, panel)
+    local top = CreateFrame("Frame", nil, sheet)
     top:SetAllPoints()
     top:SetFrameLevel((panel:GetFrameLevel() or 1) + 2)
+    panel.over = CreateFrame("Frame", nil, panel)
+    panel.over:SetAllPoints()
+    panel.over:SetFrameLevel((panel:GetFrameLevel() or 1) + 6)
     local draw, lead = M.canvas(top, nil, text), M.canvas(top, nil, text)
-    local light = panel:CreateTexture(nil, "ARTWORK")
+    local light = sheet:CreateTexture(nil, "ARTWORK")
     light:SetBlendMode("ADD")
     light:Hide()
     local me = top:CreateTexture(nil, "ARTWORK", nil, 5)
@@ -438,6 +484,42 @@ function M.panel(parent, text)
     local pieces, pins, shown, spots, shops = {}, {}, nil, {}, {}
     panel.pins, panel.pieces, panel.draw, panel.light, panel.me, panel.lead = pins, pieces, draw, light, me, lead
     panel:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    -- The room on the page, the size of the sheet, how far the wheel went, the corner of the window on the map (0-1),
+    -- and where the left button took hold of it.
+    local room, sw, sh = { 1, 1 }, 1, 1
+    local notch, zoom, left, up = 0, 1, 0, 0
+    local held, moved
+    local overID, lastX, lastY
+
+    local function whole()
+        notch, zoom, left, up, held = 0, 1, 0, 0, nil
+    end
+
+    -- Puts the map under the window, which never looks past its edge.
+    local function place()
+        left, up = max(0, min(1 - 1 / zoom, left)), max(0, min(1 - 1 / zoom, up))
+        sheet:SetPoint("TOPLEFT", panel, "TOPLEFT", -left * sw, up * sh)
+        for i, spot in ipairs(shown.pins) do
+            local x, y = (spot.x - left) * zoom, (spot.y - up) * zoom
+            pins[i]:EnableMouse(x >= 0 and y >= 0 and x <= 1 and y <= 1)
+        end
+        lastX, lastY = nil, nil
+    end
+
+    local function drag()
+        local x, y = pointer(panel)
+        if not (x and shown and IsMouseButtonDown("LeftButton")) then
+            held = nil
+            return
+        end
+        local w, h = panel:GetSize()
+        local dx, dy = held.x - x, held.y - y
+        moved = moved or (dx * w) ^ 2 + (dy * h) ^ 2 > DRAG ^ 2
+        if moved then
+            left, up = held.left + dx / zoom, held.up + dy / zoom
+            place()
+        end
+    end
 
     -- Where the player stands, while the map shows it.
     local wait = 0
@@ -445,8 +527,7 @@ function M.panel(parent, text)
         local x, y = Compat.spotOn(shown and shown.map)
         me:SetShown(x ~= nil)
         if x then
-            local w, h = panel:GetSize()
-            me:SetPoint("CENTER", top, "TOPLEFT", x * w, -y * h)
+            me:SetPoint("CENTER", top, "TOPLEFT", x * sw, -y * sh)
             me:SetRotation(Compat.facing() or 0)
         end
         -- The way moves with the player, the places stay as they are.
@@ -454,12 +535,14 @@ function M.panel(parent, text)
         lead.start()
         if way then
             local wide, high = T.sheet(shown.map)
-            local w, h = panel:GetSize()
-            M.drawWay(lead, way, { x = w / wide, y = h / high, wide = w, high = h, thick = 2.5, size = 8 })
+            M.drawWay(lead, way, { x = sw / wide, y = sh / high, wide = sw, high = sh, thick = 2.5, size = 8 })
         end
         lead.finish()
     end
     top:SetScript("OnUpdate", function(_, elapsed)
+        if held then
+            drag()
+        end
         wait = wait + (elapsed or 0)
         if wait >= 0.1 then
             wait = 0
@@ -471,14 +554,14 @@ function M.panel(parent, text)
         for i, piece in ipairs(art or {}) do
             local tex = pieces[i]
             if not tex then
-                tex = panel:CreateTexture(nil, "BACKGROUND")
+                tex = sheet:CreateTexture(nil, "BACKGROUND")
                 pieces[i] = tex
             end
             tex:SetDrawLayer("BACKGROUND", min(7, i <= 12 and -7 or -6))
             tex:SetTexture(piece[1], nil, nil, "TRILINEAR")
             tex:SetTexCoord(0, piece[6], 0, piece[7])
             tex:SetSize(piece[4] * scale, piece[5] * scale)
-            tex:SetPoint("TOPLEFT", panel, "TOPLEFT", piece[2] * scale, -piece[3] * scale)
+            tex:SetPoint("TOPLEFT", sheet, "TOPLEFT", piece[2] * scale, -piece[3] * scale)
             tex:Show()
         end
         for i = #(art or {}) + 1, #pieces do
@@ -518,50 +601,43 @@ function M.panel(parent, text)
         return p
     end
 
-    -- `map` = the page's map, or nil to empty the panel; `width` and `height` are the room for it.
-    function panel.show(map, width, height)
-        shown = map
-        if not map then
-            draw.clear()
-            lead.clear()
-            return
-        end
+    local function paint()
+        local map, width, height = shown, room[1], room[2]
         local wide, high = T.sheet(map.map)
         -- The picture gives the shape: what lies on it is counted in shares of its sides.
         local across, down, art = Compat.mapArt(map.map)
         local ratio = (across or wide) / (down or high)
         local w = min(width, height * ratio)
         local h = w / ratio
+        sw, sh = w * zoom, h * zoom
         panel:SetSize(w, h)
+        sheet:SetSize(sw, sh)
         panel.art = art ~= nil
-        paintArt(art, w / (across or w))
+        paintArt(art, sw / (across or w))
         light:Hide()
         draw.start()
         -- Behind a loop the other places stay faint, so the way stands out.
-        local o = { map = map.map, what = map.what, x = w / wide, y = h / high, wide = w, high = h }
+        local o = { map = map.map, what = map.what, x = sw / wide, y = sh / high, wide = sw, high = sh }
         local faint = map.tap ~= "route"
         -- The map of the small window has half the room, so its marks are a little smaller.
         o.scale = max(0.75, min(1, w / 640))
         spots = {}
         for i, places in ipairs({ map.closed or spots, map.places or spots }) do
-            local dots = M.join(places, 5 * wide / w)
+            local dots = M.join(places, 5 * wide / sw)
             o.size, o.alpha = (faint and 5 or 7) * o.scale, (faint and 0.45 or 1) * (i == 1 and 0.4 or 1)
             M.drawPlaces(draw, dots, o)
             for _, dot in ipairs(dots) do
                 spots[#spots + 1] = dot
             end
         end
-        shops = {}
-        for i, s in ipairs(map.shops or {}) do
-            shops[i] = { x = s.x * wide, y = s.y * high, shop = s }
-        end
+        shops = stands(map.shops, wide, high)
         M.drawShops(draw, map.shops or {}, o)
         o.size, o.thick, o.at, o.passed = 9, 1.5, map.at, map.passed
         o.route, o.numbers = map.route, map.route and not map.passed
         M.drawLoop(draw, map.stops, o)
         for _, zone in ipairs(map.zones or {}) do
             if zone.shown > 0 then
-                draw.word(zone.x * w, zone.y * h, Farm.count(zone.shown), true)
+                draw.word(zone.x * sw, zone.y * sh, Farm.count(zone.shown), true)
             end
         end
         draw.finish()
@@ -570,11 +646,11 @@ function M.panel(parent, text)
         -- of one house stand too close for that: the later one keeps its number, the page names it.
         local taken = {}
         for i, spot in ipairs(map.pins) do
-            taken[i] = { spot.x * w - 12, spot.x * w + 12, spot.y * h, i }
+            taken[i] = { spot.x * sw - 12, spot.x * sw + 12, spot.y * sh, i }
         end
         for i, spot in ipairs(map.pins) do
             local p = pin(i)
-            local x, y = spot.x * w, spot.y * h
+            local x, y = spot.x * sw, spot.y * sh
             p:SetPoint("CENTER", top, "TOPLEFT", x, -y)
             p.spot = spot
             p.n:SetText(spot.n)
@@ -584,7 +660,7 @@ function M.panel(parent, text)
             local side
             for _, right in ipairs(spot.x > 0.6 and { false, true } or { true, false }) do
                 local from = right and x + 20 or x - 20 - long
-                local free = from >= 0 and from + long <= w
+                local free = from >= 0 and from + long <= sw
                 for _, t in ipairs(taken) do
                     free = free
                         and (t[4] == i or from > t[2] or from + long < t[1] or math.abs(t[3] - y) > (t[4] and 28 or 38))
@@ -609,13 +685,29 @@ function M.panel(parent, text)
         for i = #map.pins + 1, #pins do
             pins[i]:Hide()
         end
+        place()
+    end
+
+    -- `map` = the page's map, or nil to empty the panel; `width` and `height` are the room for it. Another map starts
+    -- whole, the same one stays as the player enlarged it.
+    function panel.show(map, width, height)
+        if not (map and shown and shown.map == map.map) then
+            whole()
+        end
+        shown, room = map, { width, height }
+        if map then
+            paint()
+        else
+            draw.clear()
+            lead.clear()
+        end
     end
 
     -- What lies under the pointer: "stop" (of the way, with its number), "shop" (a merchant), "dot" (a place) or
     -- "zone" (one to open).
     local function under(x, y)
         local wide, high = T.sheet(shown.map)
-        local unit = wide / max(1, (panel:GetSize())) -- yards to a pixel
+        local unit = wide / max(1, sw) -- yards to a pixel
         local stop, at = M.near(shown.stops, x * wide, y * high, 10 * unit)
         if stop then
             return "stop", stop, at
@@ -651,17 +743,16 @@ function M.panel(parent, text)
         if not on then
             return
         end
-        local w, h = panel:GetSize()
-        light:SetSize(on.wide * w, on.high * h)
+        light:SetSize(on.wide * sw, on.high * sh)
         light:ClearAllPoints()
         if U.finite(on.file) and on.file > 0 then
             light:SetTexture(on.file, nil, nil, "TRILINEAR")
             light:SetTexCoord(0, on.right, 0, on.bottom)
-            light:SetPoint("TOPLEFT", panel, "TOPLEFT", on.x * w, -on.y * h)
+            light:SetPoint("TOPLEFT", sheet, "TOPLEFT", on.x * sw, -on.y * sh)
         else
             light:SetAtlas(on.atlas, true, "TRILINEAR")
-            light:SetSize(on.wide * w, on.high * h)
-            light:SetPoint("CENTER", panel, "TOPLEFT", (on.x + on.wide / 2) * w, -(on.y + on.high / 2) * h)
+            light:SetSize(on.wide * sw, on.high * sh)
+            light:SetPoint("CENTER", sheet, "TOPLEFT", (on.x + on.wide / 2) * sw, -(on.y + on.high / 2) * sh)
         end
     end
 
@@ -680,7 +771,6 @@ function M.panel(parent, text)
         UI.tipShow(GameTooltip)
     end
 
-    local overID, lastX, lastY
     local function leave(self)
         overID, lastX, lastY = nil, nil, nil
         light:Hide()
@@ -690,12 +780,13 @@ function M.panel(parent, text)
     end
     local function watch(self)
         local x, y = pointer(panel)
-        if not (x and shown) or x < 0 or y < 0 or x > 1 or y > 1 then
+        if not (x and shown) or x < 0 or y < 0 or x > 1 or y > 1 or held and moved then
             return leave(self)
         elseif x == lastX and y == lastY then
             return
         end
         lastX, lastY = x, y
+        x, y = left + x / zoom, up + y / zoom
         local kind, spot, at = under(x, y)
         local id = kind and kind .. ":" .. (spot.map or "") .. ":" .. (at or spot.x or "") .. ":" .. (spot.y or "")
         if kind == "stop" or kind == "dot" or kind == "shop" then
@@ -739,6 +830,36 @@ function M.panel(parent, text)
         leave(self)
     end)
 
+    -- The spot under the pointer stays where it is.
+    panel:EnableMouseWheel(true)
+    panel:SetScript("OnMouseWheel", function(self, delta)
+        local to = max(0, min(STEPS, notch + (delta > 0 and 1 or -1)))
+        local x, y = pointer(panel)
+        if not (shown and x) or to == notch then
+            return
+        end
+        local was = zoom
+        notch, zoom = to, STEP ^ to
+        left, up = left + x / was - x / zoom, up + y / was - y / zoom
+        leave(self)
+        paint()
+        held = held and { x = x, y = y, left = left, up = up }
+    end)
+    panel:SetScript("OnMouseDown", function(_, button)
+        local x, y = pointer(panel)
+        held, moved = nil, false
+        if button == "LeftButton" and zoom > 1 and x then
+            held = { x = x, y = y, left = left, up = up }
+        end
+    end)
+    -- The page opens with the whole map, as the game's own does.
+    panel:SetScript("OnShow", function()
+        if shown and zoom > 1 then
+            whole()
+            paint()
+        end
+    end)
+
     local function click(x, y)
         local kind, spot = under(x, y)
         if kind == "stop" and shown.tap == "stop" then
@@ -756,7 +877,8 @@ function M.panel(parent, text)
         end
     end
     panel:SetScript("OnClick", function(self, button)
-        if not shown then
+        held = nil
+        if not shown or moved then
             return
         end
         F.Engine.input()
@@ -765,7 +887,7 @@ function M.panel(parent, text)
         else
             local x, y = pointer(panel)
             if x then
-                click(x, y)
+                click(left + x / zoom, up + y / zoom)
             end
         end
         leave(self)
@@ -776,13 +898,20 @@ function M.panel(parent, text)
 end
 
 -- The game's own maps
--- The world map has room for the places and the run together, the minimap shows one of them.
+-- The world map has room for the places, the merchants and the run together, the minimap shows one of them.
 M.SHOWN = { "run", "ore", "herb", "both", "off" }
-M.WORLD = { "both", "ore", "herb", "run", "off" }
+M.WORLD = { "both", "ore", "herb", "shop", "run", "off" }
 -- The same for a row of buttons, where long words do not fit.
 M.CHOICES = { { "This run", "run" }, { "Ore", "ore" }, { "Herbs", "herb" }, { "Both", "both" }, { "Off", "off" } }
-M.WORLD_CHOICES = { { "All", "both" }, { "Ore", "ore" }, { "Herbs", "herb" }, { "This run", "run" }, { "Off", "off" } }
-M.WORDS = { run = "This run", ore = "Ore", herb = "Herbs", both = "Ore and herbs", off = "Nothing" }
+M.WORLD_CHOICES = {
+    { "All", "both" },
+    { "Ore", "ore" },
+    { "Herbs", "herb" },
+    { "Merchants", "shop" },
+    { "This run", "run" },
+    { "Off", "off" },
+}
+M.WORDS = { run = "This run", ore = "Ore", herb = "Herbs", shop = "Merchants", both = "Ore and herbs", off = "Nothing" }
 
 function M.mode()
     local mode = F.db.settings.farmDots
@@ -861,7 +990,7 @@ M.content = content
 -- How many places of the chosen kind "Only what I can gather" hides in a zone.
 local function hiddenHere(map, mode)
     local n = 0
-    if not map or mode == "run" or mode == "off" then
+    if not map or mode == "run" or mode == "shop" or mode == "off" then
         return 0
     end
     for _, p in ipairs(T.all(map)) do
@@ -916,8 +1045,9 @@ local function paintWorld()
     local w, h = world:GetSize()
     local shows = map and mode ~= "off" and not Compat.mapClosed()
     local loop = shows and loopOn(map, worldLoop, true) or nil
-    local places = shows and mode ~= "run" and placesOn(map, mode, worldPlaces) or nil
-    if not (loop or places) or not U.finite(w) or w <= 0 then
+    local places = shows and mode ~= "run" and mode ~= "shop" and placesOn(map, mode, worldPlaces) or nil
+    local shops = shows and (mode == "both" or mode == "shop") and V.shops(map).list or {}
+    if not (loop or places or shops[1]) or not U.finite(w) or w <= 0 then
         world.on = nil
         world.draw.clear()
         world.say:SetText("")
@@ -927,7 +1057,7 @@ local function paintWorld()
     world.zoom = zoom
     -- Places a few pixels apart are one dot: a zone can have a thousand of them.
     local spots = places and M.join(places.places, 5 / zoom * wide / w) or nil
-    world.on = { map = map, loop = loop, spots = spots }
+    world.on = { map = map, loop = loop, spots = spots, shops = stands(shops, wide, high) }
     local o = { map = map, x = w / wide, y = h / high, wide = w, high = h, thick = 2 / zoom }
     world.draw.start()
     if spots then
@@ -935,12 +1065,14 @@ local function paintWorld()
         o.size, o.alpha = (loop and 6 or 8) / zoom, loop and 0.55 or 1
         M.drawPlaces(world.draw, spots, o)
     end
+    o.scale = 1 / zoom
+    M.drawShops(world.draw, shops, o)
     if loop then
         o.size, o.what, o.at, o.passed, o.route = 11 / zoom, loop.what, loop.at, loop.passed, loop.route
         M.drawLoop(world.draw, loop.stops, o)
     end
     world.draw.finish()
-    local nothing = places and #places.places == 0 and (places.hidden or 0) > 0 and onlyMine()
+    local nothing = places and #places.places == 0 and (places.hidden or 0) > 0 and onlyMine() and not shops[1]
     world.say:SetText(
         nothing and L('Everything here needs a skill you do not have. Untick "Only what I can gather" to see it.') or ""
     )
@@ -976,8 +1108,9 @@ local function watchWorld(self, elapsed)
         if loop then
             spot, at = M.near(loop.stops, x * wide, y * high, reach)
         end
-        if not spot and on.spots then
-            spot, at = M.near(on.spots, x * wide, y * high, reach), nil
+        if not spot then
+            spot, at =
+                M.near(on.shops, x * wide, y * high, reach) or M.near(on.spots or {}, x * wide, y * high, reach), nil
         end
     end
     if spot == self.over then
@@ -990,7 +1123,10 @@ local function watchWorld(self, elapsed)
         end
         return
     end
-    if not at then
+    if spot.shop then
+        M.tipShop(self, spot.shop, true)
+        return
+    elseif not at then
         M.tip(self, on.map, itemsOf(spot))
         return
     end
@@ -1046,7 +1182,7 @@ function M.addSwitch(frame, scroll)
     end)
     switch:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-        GameTooltip:SetText(L("Forever Flip: ore, herbs and your run"), 1, 0.82, 0)
+        GameTooltip:SetText(L("Forever Flip: ore, herbs, merchants and your run"), 1, 0.82, 0)
         GameTooltip:AddLine(L(M.worldMode() == "off" and "Click: show them" or "Click: hide them"), 1, 1, 1)
         GameTooltip:AddLine(L("Right click: choose what the map shows"), 1, 1, 1)
         UI.tipShow(GameTooltip)
@@ -1115,6 +1251,23 @@ local function within(x1, y1, x2, y2, r)
     end
 end
 
+-- The places within reach of the minimap for the next 50 yards: a zone has a thousand, and the minimap asks
+-- twenty times a second.
+local around = {}
+local function placesAround(places, x, y, radius)
+    if around.of ~= places or around.radius ~= radius or math.abs(x - around.x) > 50 or math.abs(y - around.y) > 50 then
+        around = { of = places, radius = radius, x = x, y = y }
+        local reach = (radius + 71) * (radius + 71)
+        for i = 1, #places do
+            local p = places[i]
+            if (p.x - x) * (p.x - x) + (p.y - y) * (p.y - y) <= reach then
+                around[#around + 1] = p
+            end
+        end
+    end
+    return around
+end
+
 local function paintMini(force)
     local map, x, y = Farm.here.map, nil, nil
     if map and not Farm.here.dungeon then
@@ -1160,7 +1313,7 @@ local function paintMini(force)
             draw.line(x1, y1, x2, y2, 2, way[i].gap and 0.35 or 1, COLOURS.way)
         end
     end
-    for i, s in ipairs(on and (on.stops or on.places) or {}) do
+    for i, s in ipairs(on and (on.stops or placesAround(on.places, x * wide, y * high, radius)) or {}) do
         local east, south = s and s.x - x * wide or math.huge, s and s.y - y * high or 0
         local far = s and sqrt(east * east + south * south) or math.huge
         local next = s and on.stops and i == on.at
@@ -1251,11 +1404,15 @@ local function addMenu(map, onWorld)
         root:CreateDivider()
         root:CreateTitle("Forever Flip")
         for _, mode in ipairs(onWorld and M.WORLD or M.SHOWN) do
-            root:CreateRadio(L(onWorld and mode == "both" and "Ore, herbs and the run" or M.WORDS[mode]), function()
-                return read() == mode
-            end, function()
-                choose(mode)
-            end)
+            root:CreateRadio(
+                L(onWorld and mode == "both" and "Ore, herbs, merchants and the run" or M.WORDS[mode]),
+                function()
+                    return read() == mode
+                end,
+                function()
+                    choose(mode)
+                end
+            )
         end
         local n = hiddenHere(map(), read())
         local caption = n > 0 and string.format(L("Only what I can gather (%s hidden)"), n)
@@ -1303,6 +1460,8 @@ function M.start()
     for _, event in ipairs({ "farmRun", "farmStop", "farmWay", "farmWalk", "farmZone" }) do
         F.Engine.listen(event, M.wake)
     end
+    -- Which merchants pay is known once the plan is worked out.
+    F.Engine.listen("farmPlan", paintWorld)
     M.wake()
 end
 

@@ -88,7 +88,7 @@ R.dist = dist
 -- every stop: the thickest zone has thousands of places. With `keep` a stop remembers which places it is made of.
 function R.stops(p, want, near, keep)
     near = near or R.JOIN
-    local stops, grid, reach = {}, {}, near * near
+    local stops, grid, last, reach = {}, {}, {}, near * near
     for i = 1, p.n do
         if not want or want(p.k[i], i) then
             local x, y = p.x[i], p.y[i]
@@ -96,16 +96,14 @@ function R.stops(p, want, near, keep)
             local hit, best = nil, reach
             for gx = cx - 1, cx + 1 do
                 for gy = cy - 1, cy + 1 do
-                    local cell = grid[gx * 4096 + gy]
-                    if cell then
-                        for c = 1, #cell do
-                            local s = cell[c]
-                            local dx, dy = s.x - x, s.y - y
-                            local d = dx * dx + dy * dy
-                            if d <= best then
-                                hit, best = s, d
-                            end
+                    local s = grid[gx * 4096 + gy]
+                    while s do
+                        local dx, dy = s.x - x, s.y - y
+                        local d = dx * dx + dy * dy
+                        if d <= best then
+                            hit, best = s, d
                         end
+                        s = s.beside
                     end
                 end
             end
@@ -117,9 +115,15 @@ function R.stops(p, want, near, keep)
             else
                 local s = { x = x, y = y, n = 1, of = keep and { i } or nil }
                 stops[#stops + 1] = s
+                -- The stops of a cell are a chain, so that a cell needs no table of its own.
                 local key = cx * 4096 + cy
-                grid[key] = grid[key] or {}
-                grid[key][#grid[key] + 1] = s
+                local before = last[key]
+                if before then
+                    before.beside = s
+                else
+                    grid[key] = s
+                end
+                last[key] = s
             end
         end
     end
@@ -246,22 +250,25 @@ function R.loop(stops, rest)
     end
     local n = #way
     local better, rounds = n > 3, 0
+    local xs, ys, long = {}, {}, {}
     while better and rounds < 60 do
         better, rounds = false, rounds + 1
-        -- Two roads that cross are swapped.
+        -- Two roads that cross are swapped. The roads are measured once, and again where a swap moved them.
+        for i = 1, n do
+            xs[i], ys[i], long[i] = way[i].x, way[i].y, dist(way[i], way[i % n + 1])
+        end
         for i = 1, n - 1 do
-            local a, b = way[i], way[i + 1]
-            local ab = dist(a, b)
+            local ax, ay, ab = xs[i], ys[i], long[i]
             for j = i + 2, n - (i == 1 and 1 or 0) do
-                local c, d = way[j], way[j % n + 1]
-                local ac = dist(a, c)
-                if ac < ab + dist(c, d) then
-                    if ac + dist(b, d) < ab + dist(c, d) - 1e-6 then
-                        flip(way, i + 1, j)
-                        better = true
-                        b = way[i + 1]
-                        ab = dist(a, b)
+                local dx, dy = ax - xs[j], ay - ys[j]
+                local old = ab + long[j]
+                local d2 = dx * dx + dy * dy
+                if d2 < old * old and sqrt(d2) + dist(way[i + 1], way[j % n + 1]) < old - 1e-6 then
+                    flip(way, i + 1, j)
+                    for k = i, j do
+                        xs[k], ys[k], long[k] = way[k].x, way[k].y, dist(way[k], way[k % n + 1])
                     end
+                    better, ab = true, long[i]
                 end
             end
             if rest then
@@ -274,14 +281,18 @@ function R.loop(stops, rest)
             local gain = dist(before, s) + dist(s, after) - dist(before, after)
             if gain > 1 then
                 local best, at = gain - 1e-6, nil
+                local a = way[1]
+                local as = dist(a, s)
                 for j = 1, n do
-                    local a, b = way[j], way[j % n + 1]
+                    local b = way[j % n + 1]
+                    local sb = dist(s, b)
                     if a ~= s and b ~= s then
-                        local cost = dist(a, s) + dist(s, b) - dist(a, b)
+                        local cost = as + sb - dist(a, b)
                         if cost < best then
                             best, at = cost, a
                         end
                     end
+                    a, as = b, sb
                 end
                 if at then
                     table.remove(way, i)

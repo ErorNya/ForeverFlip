@@ -2457,7 +2457,7 @@ function UI.createFarmSettings(p)
     world = choiceRow(
         maps,
         "World map",
-        "Ore, herbs and your run",
+        "Dots in the zone",
         UI.common.farmMap.WORLD_CHOICES,
         nil,
         UI.common.farmMap.chooseWorld,

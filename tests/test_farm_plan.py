@@ -194,21 +194,16 @@ class PageTests(unittest.TestCase):
         assert(p.hint:find('less than selling it',1,true),p.hint)
         ''')
 
-    def test_everything_holds_gathering_goods_and_the_bags(self):
+    def test_the_bags_are_left_to_selling(self):
         plan(VendorTests.SELL + '''
         F.Advisor.shownPlan=function() return {{id='post',gold=90000,minutes=4,count=30,items={{key='c:2770',gold=90000}}}} end
-        ready() local rows=N.allRows()
-        assert(rows[1].id=='bags' and rows[1].name=='Your bags' and rows[1].status.t=='ready',show(rows))
-        assert(N.best(rows)==rows[1],'post first')
-        row(rows,'g:1429:2770')
-        F.Advisor.shownPlan=function() return {{id='post',gold=10,minutes=4,count=1,items={}}} end
-        now=now+61 rows=N.allRows()
-        assert(rows[1].id~='bags' and N.best(rows).id=='g:1429:2770','a run pays more')
+        ready() local rows=N.allRows() row(rows,'g:1429:2770')
+        for _,r in ipairs(rows) do assert(r.kind=='gather' or r.kind=='vendor',r.id..' is '..tostring(r.kind)) end
+        assert(N.best(rows).id=='g:1429:2770',N.best(rows).id)
         ''')
 
     def test_everything_is_the_sum_of_gather_and_vendors(self):
         plan(VendorTests.SELL + '''
-        F.Advisor.shownPlan=function() return {} end
         ready()
         local function sum(what)
             local all,gather,goods=N.allRows(),N.gatherRows(),N.vendorRows()
@@ -230,10 +225,8 @@ class PageTests(unittest.TestCase):
             end
         end
         assert(seen>0 and N.best(all).kind=='gather')
-        -- What lies in the bags stands on top and is in neither number, so it is not in the one of the tab either.
-        local count=F.UI.common.farm.counter('allRows') local before,real=count(),N.allRows
-        N.allRows=(function(list) return function() local out={{kind='bags',id='bags'}} for _,r in ipairs(list()) do out[#out+1]=r end return out end end)(N.allRows)
-        assert(count()==before and before==#N.gatherRows()+#N.vendorRows(),count()) N.allRows=real
+        local count=F.UI.common.farm.counter('allRows')()
+        assert(count==#N.gatherRows()+#N.vendorRows(),count)
         local page=F.FarmView.page('all')
         assert(page.count=='Gather: '..#N.gatherRows()..' + Vendors: '..#N.vendorRows(),page.count)
         ''')

@@ -483,7 +483,7 @@ end
 function C.counter(list)
     return function()
         local rows = P[list]()
-        return rows and #rows - (rows[1] and rows[1].kind == "bags" and 1 or 0)
+        return rows and #rows
     end
 end
 
@@ -793,7 +793,7 @@ local function mapPage(p)
     theme.panel(frame, theme.rgb.panel, theme.rgb.line)
     frame.map = UI.common.farmMap.panel(frame, text)
     frame.map:SetPoint("TOPLEFT", 8, -8)
-    frame.name = text(frame.map, "GameFontHighlight")
+    frame.name = text(frame.map.over, "GameFontHighlight")
     frame.name:SetFontObject(theme.strong("ForeverFlipFarmZone", 14, theme.rgb.white))
     frame.name:SetPoint("TOPLEFT", 10, -8)
     frame.side = {}

@@ -864,40 +864,6 @@ function P.visitOf(npc)
     end
 end
 
--- What is in the bags and pays more an hour to post than any run.
-local function bagsRow(best)
-    local list = F.Advisor.shownPlan()
-    for _, e in ipairs(list) do
-        if e.id == "post" and (e.gold or 0) > 0 then
-            local minutes = max(2, floor(e.minutes + 0.5))
-            if best and best.profit and e.gold / minutes < best.profit / max(1, best.farm or 60) then
-                return nil
-            end
-            local parts = {}
-            for _, item in ipairs(e.items) do
-                local q = item.key and #parts < 3 and Farm.quote(item.key)
-                if q and q.usual then
-                    parts[#parts + 1] = { id = q.id, key = item.key, qty = 1, money = item.gold or 0, q = q }
-                end
-            end
-            return {
-                id = "bags",
-                kind = "bags",
-                name = L("Your bags"),
-                sub = string.format(L("post them, %s min"), minutes),
-                item = parts[1] and parts[1].id,
-                key = parts[1] and parts[1].key,
-                qty = e.count,
-                profit = e.gold,
-                status = { t = L("ready"), cls = "up" },
-                counts = true,
-                parts = parts,
-                minutes = minutes,
-            }
-        end
-    end
-end
-
 -- Goods too far for the player's time, as a zone that far says it in Gather.
 local function tooFar(r)
     local out = {}
@@ -909,38 +875,31 @@ local function tooFar(r)
     return out
 end
 
--- Everything: the rows of Gather and of Vendors in one table, so its number is the sum of theirs. Over them stand the
--- player's own bags when posting pays more; they are in neither number.
+-- Everything: the rows of Gather and of Vendors in one table, so its number is the sum of theirs. What is already in
+-- the bags is not farming: Selling posts it and Analytics counts it.
 function P.allRows()
     return once("all", function()
-        local out, minutes, gathered = {}, P.time(), P.gatherRows()
-        for i, r in ipairs(gathered) do
+        local out, minutes = {}, P.time()
+        for i, r in ipairs(P.gatherRows()) do
             out[i] = r
         end
         for _, r in ipairs(P.vendorRows()) do
             local far = minutes > 0 and not r.dim and r.offer.way + P.VISIT > minutes * 60
             out[#out + 1] = far and tooFar(r) or r
         end
-        local bags = bagsRow(gathered[1] and not gathered[1].dim and gathered[1] or nil)
         table.sort(out, byWorth)
-        if bags then
-            table.insert(out, 1, bags)
-        end
         return out
     end)
 end
 
 -- The row the advice is about, chosen before the player presses anything.
 function P.best(rows)
-    local first
     for _, r in ipairs(rows or {}) do
-        if r.kind == "bags" then
+        if not r.dim and r.counts then
             return r
-        elseif not r.dim and r.counts then
-            first = first or r
         end
     end
-    return first or rows and rows[1]
+    return rows and rows[1]
 end
 
 -- The trip

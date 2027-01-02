@@ -19,7 +19,7 @@ panel.GetTop=function() return 1000 end
 function click(x,y,button)
     local w,h=panel:GetSize()
     GetCursorPosition=function() return x*w,1000-y*h end
-    panel.scripts.OnClick(panel,button or 'LeftButton')
+    panel.scripts.OnMouseDown(panel,button or 'LeftButton') panel.scripts.OnClick(panel,button or 'LeftButton')
     return page()
 end
 function hover(x,y)
@@ -165,6 +165,84 @@ class WalkTests(unittest.TestCase):
         local p=open('map') assert(p.count=='Places: 0' and p.say:find('No places known here yet'),p.say)
         assert(p.main.off and p.buttons[1].off)
         ''', data=False)
+
+
+ZOOM = '''
+-- A notch of the wheel with the pointer at x, y of the window; the button held from one point to another.
+function wheel(x,y,delta)
+    local w,h=panel:GetSize() GetCursorPosition=function() return x*w,1000-y*h end
+    panel.scripts.OnMouseWheel(panel,delta)
+end
+function drag(x1,y1,x2,y2)
+    local w,h=panel:GetSize() GetCursorPosition=function() return x1*w,1000-y1*h end
+    mouseDown=true panel.scripts.OnMouseDown(panel,'LeftButton')
+    GetCursorPosition=function() return x2*w,1000-y2*h end
+    panel.me.parent.scripts.OnUpdate(panel.me.parent,0.01)
+    mouseDown=false panel.scripts.OnClick(panel,'LeftButton')
+end
+-- The part of the map in the window, out of where its picture lies: { left, top, times }.
+local at={0,0}
+function view()
+    local first=panel.me.parent.parent local w,h=panel:GetSize()
+    return -at[1]/first.width,at[2]/first.height,first.width/w
+end
+open('map')
+panel.me.parent.parent.SetPoint=function(_,_,_,_,x,y) at={x,y} end
+'''
+
+
+class ZoomTests(unittest.TestCase):
+    """The wheel enlarges the map of the page, and the left button drags it."""
+
+    def test_the_spot_under_the_pointer_stays_there(self):
+        on_map(ZOOM + '''
+        local w,h=panel:GetSize() local dots=panel.draw.dots local piece=panel.pieces[1].width
+        wheel(0.3,0.6,1) local left,up,times=view()
+        assert(times==1.25 and math.abs(left+0.3/times-0.3)<1e-9 and math.abs(up+0.6/times-0.6)<1e-9,left..' '..up)
+        for _=1,9 do wheel(0.3,0.6,1) end left,up,times=view()
+        assert(math.abs(times-1.25^7)<1e-9 and math.abs(left+0.3/times-0.3)<1e-9,'seven notches are the most: '..times)
+        local w2,h2=panel:GetSize() assert(w2==w and h2==h,'the window keeps its size')
+        assert(math.abs(panel.pieces[1].width/piece-times)<1e-9 and panel.draw.dots>dots,'dots that ran together part')
+        for _=1,9 do wheel(0.9,0.1,-1) end left,up,times=view() assert(left==0 and up==0 and times==1 and panel.draw.dots==dots)
+        ''')
+
+    def test_the_map_never_leaves_the_window(self):
+        on_map(ZOOM + '''
+        wheel(0,0,1) wheel(1,1,1) wheel(1,1,1) drag(0.9,0.9,0.1,0.1) drag(0.9,0.9,0.1,0.1)
+        local left,up,times=view() assert(math.abs(left+1/times-1)<1e-9 and math.abs(up+1/times-1)<1e-9,left..' '..up)
+        for _=1,4 do drag(0.1,0.1,0.9,0.9) end left,up=view() assert(left==0 and up==0)
+        ''')
+
+    def test_what_is_under_the_pointer_is_found_on_the_enlarged_map(self):
+        on_map(ZOOM + '''
+        V.kind='shop' page() local s for _,e in ipairs(V.shops(1429).list) do s=s or e end
+        for _=1,7 do wheel(s.x,s.y,1) end assert(hover(s.x,s.y)==s.name,hover(s.x,s.y))
+        drag(s.x,s.y,s.x-0.1,s.y-0.05) assert(hover(s.x-0.1,s.y-0.05)==s.name,'it moved with the map')
+        V.kind='ore' page() local wide,high=T.size(1429) local p
+        for _=1,5 do wheel(0.5,0.5,-1) end local left,up,times=view()
+        for _,e in ipairs(T.places(1429,function(id) return P.group(id)=='ore' end)) do
+            local x,y=(e.x/wide-left)*times,(e.y/high-up)*times if x>0.2 and x<0.8 and y>0.2 and y<0.8 then p=e click(x,y) break end
+        end
+        local r=T.route()[1]
+        assert(times>1.5 and r and math.abs(r.x-p.x)+math.abs(r.y-p.y)<40,'the place under it goes on the route')
+        ''')
+
+    def test_a_drag_is_no_click(self):
+        on_map(ZOOM + '''
+        local wide,high=T.size(1429) local p=T.places(1429,function() return true end)[1] local x,y=p.x/wide,p.y/high
+        drag(x+0.2,y,x,y) assert(#T.route()==1,'the whole map cannot be dragged, so that is a click') T.keepRoute({}) page()
+        for _=1,3 do wheel(x,y,1) end local left=view()
+        drag(x,y,x+0.1,y) assert(#T.route()==0 and view()<left)
+        drag(x+0.101,y,x+0.1,y) assert(#T.route()==1,'a hand that shakes still clicks')
+        ''')
+
+    def test_a_refresh_keeps_it_and_another_map_starts_whole(self):
+        on_map(ZOOM + '''
+        for _=1,3 do wheel(0.5,0.5,1) end local left,up,times=view() page() local l,u,t=view() assert(l==left and u==up and t==times)
+        click(0.5,0.5,'RightButton') assert(page().map.map==1415 and select(3,view())==1)
+        wheel(0.5,0.5,1) assert(select(3,view())==1.25) panel.scripts.OnShow(panel) assert(select(3,view())==1,'the page opens whole')
+        wheel(0.5,0.5,-1) assert(select(3,view())==1)
+        ''')
 
 
 class RouteTests(unittest.TestCase):

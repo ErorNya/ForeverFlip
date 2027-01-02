@@ -1093,9 +1093,8 @@ With **No limit** you compare an hour of farming. Both Gather and Where to go us
 
 Prices, Est./day and Sale chance come from your scans. After a full scan an open page shows the new ones within about five seconds, and goods that stopped paying leave the list.
 
-- **Everything.** Gathering, merchants and what is already in your bags in one list, the best first. Its number is Gather and Vendors together, and the line under the table says how many of each. What is
-  in your bags stands on top and is in neither. When posting what you hold pays more an hour than any run,
-  the line in the bar says so and the button goes to Selling. **Where to go** compares the zones, **Which server** the prices of the servers where you have a character,
+- **Everything.** Gathering and merchants in one list, the best first. Its number is Gather and Vendors together, and the line under the table says how many of each. What is already
+  in your bags is not here: Selling lists it for posting, and Analytics counts it under **In bags, for sale**. **Where to go** compares the zones, **Which server** the prices of the servers where you have a character,
   and **One trip** draws the best way through a merchant, the loop and a mailbox.
 - **Gather.** Each material in its best zone, and mixed loops when they pay more. **~** marks a careful first figure. Your own runs replace it minute by minute, in
   full after an hour of farming that material in that zone. A material your skill cannot gather yet stands grey with the skill it needs.
@@ -1181,6 +1180,9 @@ jumps, so a shortcut you know may be quicker. To some caves it finds no way. The
 It opens on your zone with every known place: ore is blue, herbs are pink. The list beside the map has the same marks. **Left click** goes into the zone under the pointer and **right click** goes back out to the continent and the world, as on the game's own map.
 There each zone shows how many places it has, and the list beside the map names those with the most. Click a material in the list to see it alone.
 
+The **mouse wheel** zooms in at the pointer, up to almost five times, and out again. Hold the left button and drag to move the enlarged map. Dots keep their size, so places that stand close together come
+apart. Another zone opens whole.
+
 - **Only what I can gather** leaves out the places your Mining or Herbalism is not enough for, and the count says how many that is. Turned off, they show faint.
 - **Merchants** stand on the map as squares with a bag, those of your side only. Gold means that something there pays now, by the same figures as the Vendors page, and grey that nothing
   does. Point at one for his goods, what they cost and what they bring. A click on a golden one opens him, and **Start run** leads you there. **Places** under the map has **All**, **Ore**,
@@ -1239,9 +1241,10 @@ Farm builds a loop from the places it knows, including your own finds, reports f
 
 In Harandar, start with herbs or a mixed loop. Ore alone needs at least one more stop.
 
-The world map on **M** shows every place of ore and herbs in the zone, and during a run its loop and the way to the next stop over them, with the other places fainter. Without a run it shows the route you are drawing.
-The button with the pickaxe in the upper right corner of the map hides all of it with a click and brings it back with another. A right click chooses ore, herbs, the run alone or nothing.
-The minimap shows only the stops of the run until you choose more. The filter menu of either map has the same choices under **Forever Flip**, **Settings → Farm** has a row for each map, and both have
+The world map on **M** shows every place of ore and herbs in the zone and its merchants, and during a run its loop and the way to the next stop over them, with the other places fainter. Without a run it shows the route you are drawing.
+The button with the pickaxe in the upper right corner of the map hides all of it with a click and brings it back with another. A right click chooses ore, herbs, merchants, the run alone or nothing.
+Merchants are the bags of the Farm map, golden when something there pays now and grey when nothing does. Point at one for his goods, what they cost and what they bring.
+The minimap shows only the stops of the run until you choose more, and never merchants. The filter menu of either map has its choices under **Forever Flip**, **Settings → Farm** has a row for each map, and both have
 **Only what I can gather**. It goes by each vein: a small vein of thorium needs Mining 245 and a rich one 275, so at 250 the loop passes only the small ones. A dot says where something can appear. An addon cannot see whether a vein is there now. In dungeons, battlegrounds and wherever the game hides
 positions nothing is drawn.
 

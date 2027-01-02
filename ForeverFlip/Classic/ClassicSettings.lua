@@ -1219,18 +1219,25 @@ ForeverFlip.classicWindow(function()
         left.switch("farmTip")
         local function row(heading, choices, choose, read)
             right.heading(heading)
-            local list = {}
+            local buttons, line = {}, {}
+            -- Six choices are too wide for one line of the column, so they stand in two of three.
+            local grid = #choices > 5 and 3
             for i, choice in ipairs(choices) do
-                list[i] = {
+                line[#line + 1] = {
                     choice[1],
-                    ({ run = 74, ore = 46, herb = 54, both = 50, off = 46 })[choice[2]],
+                    grid and 96 or ({ run = 74, ore = 46, herb = 54, both = 50, off = 46 })[choice[2]],
                     function()
                         choose(choice[2])
                         UI.syncFarm()
                     end,
                 }
+                if #line == grid or i == #choices then
+                    for _, b in ipairs(right.buttons(nil, line)) do
+                        buttons[#buttons + 1] = b
+                    end
+                    line = {}
+                end
             end
-            local buttons = right.buttons(nil, list)
             return function()
                 for i, choice in ipairs(choices) do
                     buttons[i]:SetEnabled(read() ~= choice[2])

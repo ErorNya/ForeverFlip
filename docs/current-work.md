@@ -38,7 +38,7 @@ uses the same names as the welcome page and Sync.
 ## Farm, built 31 December, not merged and not released
 
 The maintainer gave the word to build the whole plan on 31 December, without GatherMate2_Data. It is on the branch `ff-farm` of the addon and of Sync. The plan is
-`docs/plans/ff-farm-tab-2026-12-28.md` in the workspace. The in-game checks T273 to T358 are open.
+`docs/plans/ff-farm-tab-2026-12-28.md` in the workspace. The in-game checks T273 to T358, T360 to T363 and T367 are open.
 
 - What it does and where it stands is in the [guide](user-guide.md#farm). The code is `Modules/Farm*.lua`, `UI/UIFarm*.lua` and `Classic/ClassicFarm.lua`; see the [architecture](architecture.md).
 - Places of ore and herbs come from CMaNGOS classic-db and, since 1 January, from players' recordings. WoW Forever's old zones kept their maps, so they fit. Its
@@ -71,8 +71,14 @@ The maintainer gave the word to build the whole plan on 31 December, without Gat
   its prices anew now (23 ms in slices instead of 15), and rows are made again when the client loads a name, so "item:2521" turns into the name within a second or two. See `tests/test_farm_scan.py`.
 - On the map of Teldrassil the maintainer could hardly see the copper: pale orange on brown. Ore is now blue (12D8FF) and herbs pink (FF4FC3), chosen on a picture of that map and on green, snowy, sandy and
   dark copies of it, and measured for colour-blind players. Green for herbs was tried and left, because it fades on forest maps. The dark rim is part of the picture (`Codex-mapmarks.tga`), so a dot is still
-  one texture. The way between stops is a light line with a dark edge instead of violet. Merchants stand on the Farm map as squares with a bag (`FarmStock.onMap`, `FarmView.shops`). The game's own map
-  and the minimap show no merchants: the card leads to them, and the maintainer wanted no mark there for that.
+  one texture. The way between stops is a light line with a dark edge instead of violet. Merchants stand on the Farm map as squares with a bag (`FarmStock.onMap`, `FarmView.shops`).
+- Later on 1 January, after looking at the Map page in the game, the maintainer asked for merchants on the game's own map too. Until then the card alone led to them. The map on M draws those of `FarmView.shops`,
+  and its menu has **Merchants** as a choice of its own; the minimap still shows none. The same message asked for the wheel: the page's map is a clipping window over a sheet that grows
+  (`UIFarmMap.lua`, `M.panel`), and a press that moves 5 pixels is a drag, not a click. **Your bags** left Farm, Everything: Selling posts what is in the bags (`Trade.toPostAll`) and
+  Analytics, Overview counts it (`bagValue`), loot included.
+- Farm was measured and made cheaper on 1 January, after the maintainer asked for it: `docs/audits/optimization-audit-2027-01-01.md` in the workspace has the figures, all offline, and what was left out.
+  The dots remember what their textures have, so whoever changes a dot goes through `draw.dot`. Maps, ways and loops came out the same as before (T363).
+- This build, with the zoom, the merchants on the map on M and the measured Farm, has been in WoW Forever since 1 January, 23:59, for the maintainer to check (T360 to T363 and T367). Retail keeps its older build.
 - On 1 January the maintainer asked that the arrow does not lead into a wall, that it names the foot of a climb and the mouth of a cave, and that the map draws the way. `tools/walk` works out from the client's own
   files where one can walk. Rebuild after a map change, in this order: `python tools/walk/seeds.py <sources> <cache>` (the sources folder of `make_places.py`), `node tools/walk/ground.mjs <game> wowf <cache>`,
   `node tools/walk/walk.mjs <cache>`, `node tools/walk/pack.mjs <cache> <game> wowf`, `stylua ForeverFlip/Data`, about a minute in all. Of the creatures of 2006, 94% in the Eastern Kingdoms and 93% in Kalimdor stand within 2 yards of a

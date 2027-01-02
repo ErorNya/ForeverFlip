@@ -45,13 +45,13 @@ class WorldMapTests(unittest.TestCase):
 
     def test_places_by_kind_and_skill(self):
         maps('''
-        local w=openMap() local first=w.draw.dots
+        local w=openMap() local first=w.draw.dots local shops=#F.FarmView.shops(1429).list
         M.chooseWorld('ore') local ore=w.draw.dots assert(ore>0 and w.draw.lines==0)
-        assert(first==ore,'both kinds from the start, without the herbs he cannot gather')
+        assert(shops>10 and first==ore+shops,'everything from the start, without the herbs he cannot gather')
         M.chooseWorld('herb') assert(w.draw.dots==0,'herbs need Herbalism')
         assert(w.say:GetText():find('needs a skill'),w.say:GetText())
         F.db.settings.farmCan=false M.wake() local herb=w.draw.dots assert(herb>0 and w.say:GetText()=='')
-        M.chooseWorld('both') assert(w.draw.dots==ore+herb)
+        M.chooseWorld('both') assert(w.draw.dots==ore+herb+shops)
         M.chooseWorld('off') assert(w.draw.dots==0)
         assert(M.mode()=='run','the minimap keeps its own choice')
         ''')
@@ -72,6 +72,39 @@ class WorldMapTests(unittest.TestCase):
         T.trail.passed[3]='0' w.over=nil w.scripts.OnUpdate(w,1) assert(said[3]=='done')
         P.finish() openMap() assert(w.draw.lines==0 and w.draw.dots==places,'the places stay without a run')
         said=nil w.scripts.OnUpdate(w,1) assert(said and said[2].items[1].id==2770,'and tell what grows there')
+        ''')
+
+    def test_merchants_stand_on_it_as_on_the_farm_map(self):
+        maps('''
+        local V=F.FarmView local marks,said={}
+        M.drawShops=(function(draw) return function(d,shops,o) marks=shops return draw(d,shops,o) end end)(M.drawShops)
+        local w=openMap() M.chooseWorld('shop') local list=V.shops(1429).list
+        assert(#marks==#list and w.draw.dots==#list and w.draw.lines==0,'the merchants alone: '..w.draw.dots)
+        w.GetLeft=function() return 0 end w.GetTop=function() return 668 end w.GetWidth=function() return 1002 end
+        w.GetEffectiveScale=function() return 1 end UIParent.GetEffectiveScale=function() return 1 end
+        w:GetParent().IsMouseOver=function() return true end
+        local s=list[1] GetCursorPosition=function() return s.x*1002,668-s.y*668 end
+        M.tipShop=function(_,shop,still) said=shop assert(still,'a click there belongs to the game') end
+        w.scripts.OnUpdate(w,1) assert(said and said.x==s.x and said.y==s.y,'his tooltip')
+        for _,mode in ipairs({'ore','run','off'}) do M.chooseWorld(mode) assert(#marks==0 or mode=='off',mode) end
+        M.chooseWorld('shop') openMap(1453) assert(w.draw.dots==#V.shops(1453).list and w.draw.dots>20,'in a city too')
+        begin() openMap() assert(w.draw.lines==#T.trail.stops,'the run shows with every choice')
+        ''')
+
+    def test_a_merchant_turns_golden_when_the_plan_is_there(self):
+        maps('''
+        local w=openMap() M.chooseWorld('shop') local paying
+        M.drawShops=function(_,shops) paying=0 for _,s in ipairs(shops) do paying=paying+(s.visit and 1 or 0) end end
+        addItem(6270,'Pattern: Blue Linen Vest',5,'commodity') price(6270,5000,4) N.reset() M.wake() assert(paying==0,'nobody knows yet')
+        for _=1,200 do if paying>0 then break end run(0.1) end assert(paying>0,'without opening the map again')
+        ''')
+
+    def test_a_hover_over_merchants_offers_no_click(self):
+        maps('''
+        local shop={name='Brog',visit=true} local hint
+        F.FarmView.shopCard=function() return {head='Brog',lines={},hint='Click'} end
+        GameTooltip.AddLine=function(_,t) hint=t end
+        M.tipShop(UIParent,shop,true) assert(hint==nil) M.tipShop(UIParent,shop) assert(hint=='Click')
         ''')
 
     def test_it_lies_over_the_explored_ground_and_under_the_pins(self):
@@ -126,8 +159,9 @@ class WorldMapTests(unittest.TestCase):
         assert(checks[1][1]:find('hidden') and checks[1][2](),checks[1][1])
         checks[1][3]() assert(F.db.settings.farmCan==false)
         radios={} M.addMenu(function() return 1429 end,true)(nil,root)
-        assert(#radios==5 and radios[1][1]=='Ore, herbs and the run' and radios[1][2](),'the world map starts with everything')
-        radios[5][3]() assert(M.worldMode()=='off' and M.mode()=='herb')
+        assert(#radios==6 and radios[1][1]=='Ore, herbs, merchants and the run' and radios[1][2](),'the world map starts with everything')
+        radios[4][3]() assert(radios[4][1]=='Merchants' and M.worldMode()=='shop')
+        radios[6][3]() assert(M.worldMode()=='off' and M.mode()=='herb')
         ''')
 
 

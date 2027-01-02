@@ -382,12 +382,6 @@ function pages.all(page)
         page.main = { label = L("Start run"), act = "start", off = true }
         return page
     end
-    if on.kind == "bags" then
-        page.say = phrase("Do this first: posting takes %s minutes and pays more an hour than any run now.", on.minutes)
-        page.main = { label = L("Go to Sell"), act = "sell" }
-        page.hint = nil
-        return page
-    end
     local trip = on == best and on.kind == "gather" and P.trip(on)
     if trip then
         page.say, page.main = L("Best now.") .. " " .. tripSentence(trip), { label = L("Go"), act = "trip", arg = on }
@@ -1834,7 +1828,8 @@ local function everyPlace(page, zone, data)
         page.buttons[#page.buttons + 1] = { label = L("Clear route"), act = "clear" }
     end
     page.main = { label = L("Start run"), act = "route", off = #route < 2 or nil }
-    page.hint = L("Left click goes into a zone, right click goes back out, as on the game's own map.")
+    page.hint =
+        L("Left click goes into a zone, right click goes back out. The wheel zooms, and you can drag the enlarged map.")
     if
         map.map == 2482
         and not F.AH.isRetail()

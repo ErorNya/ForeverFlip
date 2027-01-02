@@ -54,6 +54,8 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
   you want in the order you want to ride them, in one zone or across several, and **Start run** follows that route. **Only what I can gather** shows or hides what your skill is not
   enough for. Every **Map** button of Farm and of the card leads to this page. Ore is blue and herbs are pink, with a dark rim, because on the brown and green maps of the game softer colours
   could not be told from the ground.
+- **The mouse wheel zooms the Farm map.** It goes in at the pointer, up to almost five times, so places that stand close together come apart. Drag the enlarged map to look around; the dots keep
+  their size.
 - **The map shows merchants too.** They are square with a bag on them: golden when something there pays now, grey when nothing does. Point at one to see his goods, their cost and profit, and click
   a golden one to start a run to him. **Merchants** under the map shows them alone.
 - **Start run leads to a merchant too.** The arrow on the card points at him, so no pin is needed on the map, and after him at the auction house. Start farming on the way, or press **Add to
@@ -62,8 +64,9 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 - **Several runs can wait.** **Start run** opens the Run page, where the runs that are not finished stand in the table. Another run sets the first aside with what it brought, and **Resume** goes
   back to it.
 - **Delete run takes a run off Run or My runs.** That is for one started by mistake or one that brought nothing. **Undo** beside it brings the run back, one under way with its loot.
-- **Places of ore and herbs on the world map and the minimap.** The map on M shows every place, the loop of your run and the way to the next stop. A button in its upper right corner hides and shows all
-  of it, and a right click there chooses between ore, herbs and the run alone. The minimap shows your run until you choose more. On WoW Forever, players have recorded at least one material near 7,756 of 18,028 places.
+- **Places of ore and herbs on the world map and the minimap.** The map on M shows every place, the merchants, the loop of your run and the way to the next stop.
+  A merchant's bag is golden when something there pays now, and pointing at it names the goods. A button in the upper right corner of the map hides and shows all
+  of it, and a right click there chooses between ore, herbs, merchants and the run alone. The minimap shows your run until you choose more. On WoW Forever, players have recorded at least one material near 7,756 of 18,028 places.
   Retail starts with 436 places on 12 maps, including Atal’Aman and Slayer’s Rise. **Reported in Retail** marks them on the map. Your finds refine the list, and Sync can add places two players have found.
 - **Places from GatherMate2, GatherLite and Questie are used when you have them.** Farm adds the ones it does not have itself, so Questie brings more ore and herbs of Mount Hyjal and Zephras
   Isle, and merchants new in WoW Forever. Nothing of theirs is saved or sent, and Farm works the same without them. The switch is in Settings, Farm.
@@ -169,6 +172,8 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 - The frame on the world map stands on level 2010. The game draws explored ground on 2002 of its map, which covered every dot before, and its first pins on 2014.
 - `Modules/FarmWalk.lua` looks for the way in slices of 3 ms at most. `Data/WalkForever.lua` (1.2 MB) says where one can walk, in squares of 8 yards with every floor of a building or cave, and is made by
   `tools/walk` from the map files of an installed client. A way of 500 yards takes 4 ms in all, one across Kalimdor 70 ms.
+- The dots of the Farm map, the world map and the minimap keep what they were given (`M.canvas` in `UI/UIFarmMap.lua`), because a redraw of 826 dots with nothing changed made 4,207 calls into
+  the game; it makes 77 now. The minimap looks at the places around the player instead of the whole zone twenty times a second, and the search for the way on foot takes about a fifth less time.
 - `tests/test_farm_data.py` compares the bundled lists with each other: zones, sides, limits, prices, skills and doubled places. `Data/Merchants.lua` is gone, because it was a second list of
   merchants. `tools/make_static.py` takes the items nobody can disenchant from the client's `ItemSparse`.
 - `tests/test_page_cost.py` counts the Lua steps and calls of a redraw of Deals, the Advisor and Buy, so a change that makes one of them dear fails a test. On a made-up house with 2,600 deals

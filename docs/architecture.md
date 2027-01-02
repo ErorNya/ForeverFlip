@@ -121,7 +121,7 @@ namespace, here written as `F`.
 | `UIAdvisor.lua` | `F.UI` | Advisor pages: Plan, Stock review, To learn, Houses, Rivals, Warehouse. |
 | `UIFarm.lua` | `F.UI.common.farm` | What the buttons of a Farm page do in every look, the consent to sharing, and the pages of the Modern window. |
 | `UIFarmSheet.lua` | `F.UI.common.farm.sheet` | The Farm page in one panel, for Simple and for the small window of Classic 3.5. |
-| `UIFarmMap.lua` | `F.UI.common.farmMap` | Dots, lines and clicks on the page's map, and dots and lines on the world map and the minimap, their filter menus, the button on the world map, and the tooltip of a vein. It draws in frames of its own over the game's maps. The one on the world map stands on level 2010: above the explored ground (2002) and the areas of quests, below the game's first pins (2014). |
+| `UIFarmMap.lua` | `F.UI.common.farmMap` | Dots, lines, clicks, zoom and dragging on the page's map, dots and lines on the world map and the minimap, merchants on the world map, their filter menus, the button on the world map, and the tooltip of a vein. It draws in frames of its own over the game's maps. The one on the world map stands on level 2010: above the explored ground (2002) and the areas of quests, below the game's first pins (2014). |
 | `UIFarmRun.lua` | `F.UI.common.farmRun` | The card of a run and the questions it asks. |
 | `UISettingsForm.lua` | `F.UI.common.form` | What both windows' Settings pages share: number boxes with their unit and draft, saving all or nothing, profile cards' texts, the package dialogs, the switches' words. |
 | `UISettings.lua` | `F.UI` | Settings pages of the Modern window; `ClassicSettings.lua` draws the Classic ones. |

@@ -12,6 +12,10 @@ uptimeFrom = 1700000000
 function GetCursorPosition()
     return 0, 0
 end
+mouseDown = false -- the left button, for a test that drags
+function IsMouseButtonDown()
+    return mouseDown
+end
 function GetTime()
     return now - uptimeFrom
 end

@@ -269,7 +269,7 @@ Farm, set on its pages and on Settings → Farm:
 | `farmSmall` | `false` | Its form of one line. |
 | `farmPlace` | `false` | `{ x, y }` from the middle of the screen, once the card was moved. `false` = the lower right corner. |
 | `farmLock` | `false` | The card cannot be dragged. |
-| `farmWorld` | `"both"` | What the game's world map shows: `"both"` (ore, herbs and the run), `"ore"`, `"herb"`, `"run"` or `"off"`. The run shows with every choice but `"off"`. |
+| `farmWorld` | `"both"` | What the game's world map shows: `"both"` (ore, herbs, merchants and the run), `"ore"`, `"herb"`, `"shop"` (merchants), `"run"` or `"off"`. The run shows with every choice but `"off"`. |
 | `farmDots` | `"run"` | What the minimap shows: `"run"`, `"ore"`, `"herb"`, `"both"` or `"off"`. |
 | `farmCan` | `true` | Only what the character's skill can gather, on the Map page and on the game's maps. |
 | `farmTip` | `true` | Price and own rate in the tooltip of a vein or plant. |

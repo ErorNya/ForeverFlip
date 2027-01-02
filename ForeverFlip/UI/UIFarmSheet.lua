@@ -200,7 +200,7 @@ function C.sheet(o)
     local map = UI.common.farmMap.panel(frame, UI.shared.text)
     map:SetPoint("TOPLEFT", 0, -top)
     s.map = map
-    map.name = o.text(map, "strong")
+    map.name = o.text(map.over, "strong")
     map.name:SetPoint("TOPLEFT", 8, -6)
     s.side = {}
     local function high(fs)
